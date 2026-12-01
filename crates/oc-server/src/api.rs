@@ -603,6 +603,9 @@ async fn room_token(
             room: channel,
             // A silenced member joins listening only; LiveKit enforces it (ADR-0028).
             can_publish: Some(!member.silenced),
+            // Always: a silenced member still sets up a direct stream to watch over the data
+            // channel; absent, it would follow `can_publish` (ADR-0081).
+            can_publish_data: Some(true),
             can_subscribe: Some(true),
             // Whose stream they watch, for the count of viewers (ADR-0053).
             can_update_own_metadata: Some(true),

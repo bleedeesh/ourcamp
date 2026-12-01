@@ -959,11 +959,14 @@ async fn next_directive(events: &mut oc_camp_client::CampEvents) -> Option<oc_pr
 }
 
 fn can_publish(token: &str) -> Option<bool> {
+    grants(token).can_publish
+}
+
+fn grants(token: &str) -> livekit_token::VideoGrants {
     livekit_token::TokenVerifier::with_api_key("devkey", "secret")
         .verify(token)
         .unwrap()
         .video
-        .can_publish
 }
 
 /// ADR-0057: a member renames themself; everyone's snapshot shows it, and a name that login
@@ -1273,6 +1276,11 @@ async fn moderation_reaches_the_member_and_livekit_enforces_it() {
     assert_eq!(calls_of("UpdateParticipant"), 1);
     let token = client.room_token(&lena, "c0").await.unwrap();
     assert_eq!(can_publish(&token.token), Some(false));
+    assert_eq!(
+        grants(&token.token).can_publish_data,
+        Some(true),
+        "still sets up a direct stream to watch (ADR-0081)"
+    );
     manager.set_silenced(&lena.user_id, false).await.unwrap();
     assert_eq!(calls_of("UpdateParticipant"), 2, "lifted in the room too");
     let token = client.room_token(&lena, "c0").await.unwrap();

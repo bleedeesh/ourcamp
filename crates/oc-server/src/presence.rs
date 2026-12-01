@@ -223,9 +223,9 @@ mod tests {
     }
 
     #[test]
-    fn streaming_means_a_screen_track_as_livekit_reports_it() {
+    fn streaming_means_the_light_layer_in_the_room() {
         let showing = participant(
-            r#"{"identity":"u1","tracks":[{"sid":"TR_1","type":"VIDEO","name":"screen",
+            r#"{"identity":"u1","tracks":[{"sid":"TR_1","type":"VIDEO","name":"screen-light",
             "source":"CAMERA","width":1280,"height":720}]}"#,
         );
         assert!(showing.streaming());
@@ -238,7 +238,7 @@ mod tests {
         );
         assert!(!sound_only.streaming(), "stream audio without the picture");
         let paused = participant(
-            r#"{"identity":"u4","tracks":[{"type":"VIDEO","name":"screen","source":"CAMERA","muted":true}]}"#,
+            r#"{"identity":"u4","tracks":[{"type":"VIDEO","name":"screen-light","source":"CAMERA","muted":true}]}"#,
         );
         assert!(!paused.streaming());
         assert!(!participant(r#"{"identity":"u5"}"#).streaming());
@@ -261,7 +261,7 @@ mod tests {
             vec![
                 participant(r#"{"identity":"bob"}"#),
                 participant(
-                    r#"{"identity":"ann","tracks":[{"type":"VIDEO","name":"screen","source":"CAMERA"}]}"#,
+                    r#"{"identity":"ann","tracks":[{"type":"VIDEO","name":"screen-light","source":"CAMERA"}]}"#,
                 ),
             ],
         )]);

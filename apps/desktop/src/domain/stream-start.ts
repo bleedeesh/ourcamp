@@ -82,15 +82,15 @@ export function mbitText(bitsPerSecond: number): string {
 }
 
 /**
- * The warning of ADR-0049: a home server sends the stream to each viewer over its host's
- * uplink, and there is no simulcast to spare it. `others` is everyone who may watch.
+ * The warning of ADR-0049, now about the streamer: the stream goes from their computer to
+ * each viewer directly, over their own uplink (ADR-0081). `others` is everyone who may watch.
  */
 export function uploadText(bitsPerSecond: number, others: number): string {
-  const each = `Сервер отправляет стрим каждому зрителю отдельно, до ${mbitText(bitsPerSecond)} Мбит/с.`;
-  if (others === 0) return `${each} На домашнем сервере это исходящий канал хозяина.`;
+  const each = `Стрим идёт с вашего компьютера каждому зрителю напрямую, до ${mbitText(bitsPerSecond)} Мбит/с.`;
+  if (others === 0) return `${each} Это ваш исходящий канал, сервер его не несёт.`;
   const one = others % 10 === 1 && others % 100 !== 11;
   const total = mbitText(bitsPerSecond * others);
-  return `${each} При ${others} ${one ? "зрителе" : "зрителях"} это до ${total} Мбит/с исходящего канала; на домашнем сервере — канала хозяина.`;
+  return `${each} При ${others} ${one ? "зрителе" : "зрителях"} это до ${total} Мбит/с вашего исходящего канала; если его мало, зрителям придёт облегчённая картинка.`;
 }
 
 /** Whose sound goes out with a source (ADR-0055). */

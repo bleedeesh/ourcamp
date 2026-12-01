@@ -23,6 +23,7 @@ mod rooms;
 mod rtc;
 mod serve;
 pub mod store;
+mod stun;
 mod tls;
 pub mod upnp;
 
@@ -403,6 +404,8 @@ pub async fn start(config: Config) -> Result<Running, StartError> {
         refresh,
         shutdown_rx.clone(),
     ));
+    // The same number over UDP answers STUN for direct streams (ADR-0081).
+    stun::spawn(local_addr, &shutdown_rx).await;
     let (ports, ports_task) = open_ports(config.router, wanted, &shutdown_rx);
     let control = start_control(&config.data_dir, &manager, &state_rx, &links, &shutdown_rx).await;
     let certificate_task = domain.map(|d| certificate::spawn_reload(d, shutdown_rx.clone()));
@@ -466,13 +469,19 @@ async fn start_control(
     .ok()
 }
 
-/// The ports friends come in by (ADR-0039): the camp's own, and voice's when the
-/// LiveKit is the camp's (an external one keeps its own ports).
+/// The ports friends come in by (ADR-0039): the camp's own (TCP for the API, UDP for STUN,
+/// ADR-0081), and voice's when the LiveKit is the camp's (an external one keeps its own ports).
 fn wanted_ports(camp_port: u16, livekit: &LiveKitMode) -> Vec<ports::Port> {
-    let mut wanted = vec![ports::Port {
-        protocol: upnp::Protocol::Tcp,
-        number: camp_port,
-    }];
+    let mut wanted = vec![
+        ports::Port {
+            protocol: upnp::Protocol::Tcp,
+            number: camp_port,
+        },
+        ports::Port {
+            protocol: upnp::Protocol::Udp,
+            number: camp_port,
+        },
+    ];
     if let LiveKitMode::Managed(managed) = livekit {
         wanted.push(ports::Port {
             protocol: upnp::Protocol::Tcp,

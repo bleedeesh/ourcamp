@@ -25,7 +25,7 @@ use oc_audio::pcm::i16_to_f32;
 use tauri::async_runtime::JoinHandle;
 
 use super::cues::RoomCues;
-use crate::stream::FULL_TRACK;
+use crate::stream::LIGHT_TRACK;
 
 /// Opus target for voice: 64 kbit/s VBR, mono (ADR-0008).
 const VOICE_BITRATE: u64 = 64_000;
@@ -146,6 +146,8 @@ pub struct VoiceRoom {
     /// `tokio::spawn` internally and panic outside a runtime — e.g. on the UI thread,
     /// where Tauri runs synchronous commands. They enter this handle first.
     runtime: tokio::runtime::Handle,
+    /// The camp's STUN, for direct streams (ADR-0081); `None` for a LiveKit reached directly.
+    stun: Option<String>,
 }
 
 impl VoiceRoom {
@@ -214,12 +216,18 @@ impl VoiceRoom {
             events,
             link,
             runtime: tokio::runtime::Handle::current(),
+            stun: crate::stream::stun_url(&params.url),
         })
     }
 
     /// The room, for what else goes into it (a stream, ADR-0049).
     pub fn room(&self) -> Arc<Room> {
         Arc::clone(&self.room)
+    }
+
+    /// The camp's STUN address for direct streams (ADR-0081).
+    pub fn stun(&self) -> Option<String> {
+        self.stun.clone()
     }
 
     /// Mutes the published microphone; others see it as muted. Callable from any
@@ -521,8 +529,9 @@ fn identities(room: &Room) -> Vec<String> {
 /// Passes what deserves a sound to the host (ADR-0075).
 fn follow_cues(room: &Room, event: &RoomEvent, cues: &mut RoomCues, host: &dyn RoomHost) {
     let cue = match event {
-        // The name, not the kind: a stream's light copy and its sound are the same stream.
-        RoomEvent::TrackPublished { publication, .. } if publication.name() == FULL_TRACK => {
+        // The name, not the kind: the light layer is a stream's sign in the room (ADR-0081),
+        // and its sound is the same stream.
+        RoomEvent::TrackPublished { publication, .. } if publication.name() == LIGHT_TRACK => {
             cues.stream_started()
         }
         RoomEvent::ParticipantConnected(participant) => {
@@ -1210,7 +1219,8 @@ pub(crate) mod tests {
                 }
             }
         }));
-        let track = LocalVideoTrack::create_video_track("screen", RtcVideoSource::Native(source));
+        let track =
+            LocalVideoTrack::create_video_track(LIGHT_TRACK, RtcVideoSource::Native(source));
         (track, frames)
     }
 

@@ -17,6 +17,7 @@
     "installers": "node dev/pack-installers.ts",
     "test": "pnpm -r test && cargo test",
     "typecheck": "pnpm -r typecheck",
-    "lint:rust": "cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --check"
+    "slim": "sh dev/slim.sh",
+    "lint:rust":"cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --check"
   }
 }

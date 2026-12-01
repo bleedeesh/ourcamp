@@ -1068,12 +1068,16 @@ impl Engine {
         let (room, previous) = {
             let mut live = self.lock();
             let session = live.session.as_mut().ok_or("Сначала зайдите в канал")?;
-            (session.room.room(), session.stream.take())
+            (
+                (session.room.room(), session.room.stun()),
+                session.stream.take(),
+            )
         };
+        let (room, stun) = room;
         if let Some(previous) = previous {
             previous.stream.stop().await;
         }
-        let mut stream = match ScreenStream::start(room, kind, id, quality, sound).await {
+        let mut stream = match ScreenStream::start(room, stun, kind, id, quality, sound).await {
             Ok(stream) => stream,
             Err(e) => {
                 self.lock().announce_stream(false, None);
@@ -1154,8 +1158,12 @@ impl Engine {
                 viewer.raise();
                 return Ok(());
             }
-            (session.room.room(), session.viewer.take())
+            (
+                (session.room.room(), session.room.stun()),
+                session.viewer.take(),
+            )
         };
+        let (room, stun) = room;
         if let Some(previous) = previous {
             previous.close().await;
         }
@@ -1164,7 +1172,7 @@ impl Engine {
         let outlet = StreamOutlet {
             live: Arc::downgrade(&self.live),
         };
-        let viewer = match Viewer::start(room, user_id, name, window.clone(), outlet).await {
+        let viewer = match Viewer::start(room, stun, user_id, name, window.clone(), outlet).await {
             Ok(viewer) => viewer,
             Err(e) => {
                 let _ = window.destroy();
