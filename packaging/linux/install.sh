@@ -65,5 +65,5 @@ OurCamp Server запущен.
   sudo ourcamp status                        ссылка для друзей, каналы, люди
   sudo journalctl -u ourcamp-server -f       журнал
   /etc/ourcamp/server.env                    настройки (потом: sudo systemctl restart ourcamp-server)
-Откройте в файрволе: TCP 7780 (сервер), TCP 7881 и UDP 7882 (голос).
+Откройте в файрволе: TCP 7780 (сервер), UDP 7780 (прямые стримы), TCP 7881 и UDP 7882 (голос).
 DONE

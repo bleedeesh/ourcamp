@@ -31,6 +31,11 @@ pnpm dev
 
 Первая сборка с M2 дольше: `webrtc-sys` один раз скачивает готовый libwebrtc (сотни МБ).
 
+**Место на диске.** `target` растёт с каждой сборкой. Раз в неделю (или когда места мало) — `pnpm slim`:
+удаляет инкрементальные кэши, release-сборки и установщики, оставляет зависимости и `target/camp-data`.
+`pnpm slim --all` — всё, кроме `target/camp-data` (следующая сборка холодная). Отладочная информация
+урезана в `Cargo.toml`, см. [ADR-0079](decisions/0079-target-disk-space.md).
+
 ## Голос: лагерь, LiveKit и два клиента
 
 Клиент заходит в лагерь по ссылке `ourcamp://`, а голос идёт через сервер лагеря
@@ -79,7 +84,8 @@ target\debug\ourcamp-desktop.exe
 С другого компьютера в той же сети ничего настраивать не нужно: сервер кладёт в ссылки IP
 этого ПК в локальной сети и его же сообщает своему LiveKit для медиа (с Docker —
 `$env:OC_NODE_IP = "<IP этого ПК>"; pnpm livekit`). Windows может спросить разрешение
-брандмауэра: 7780/tcp (сервер лагеря), 7881/tcp и 7882/udp (голос).
+брандмауэра: 7780/tcp (сервер лагеря), 7780/udp (STUN для прямых стримов, ADR-0081), 7881/tcp и
+7882/udp (голос).
 
 | Переменная | Что делает | По умолчанию |
 |---|---|---|
@@ -395,6 +401,7 @@ pnpm server kick Боб
 | `pnpm test` | тесты фронтенда (`node --test`) и Rust (`cargo test`) |
 | `pnpm typecheck` | проверка типов TypeScript |
 | `pnpm lint:rust` | clippy (pedantic, warnings = errors) + rustfmt |
+| `pnpm slim` | ужать `target`: кэши, release, установщики (`--all` — всё, кроме `camp-data`) |
 | `pnpm --filter @ourcamp/desktop dev` | только UI в браузере, без звука (демо-движок) |
 | `pnpm --filter @ourcamp/desktop tauri build` | установщик (`.msi`/`.exe`) |
 

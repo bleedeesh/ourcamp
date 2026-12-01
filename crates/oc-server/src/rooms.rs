@@ -50,12 +50,13 @@ impl Participant {
             .any(|t| t.kind == "AUDIO" && t.source == "MICROPHONE" && !t.muted)
     }
 
-    /// Showing their screen (ADR-0049), which is published as a camera (ADR-0065). The sound of
-    /// a stream alone does not count.
+    /// Showing their screen (ADR-0049). The full picture goes straight to viewers; the light
+    /// layer in the room (a camera, ADR-0065) is the stream's sign there (ADR-0081). The sound
+    /// of a stream alone does not count.
     pub fn streaming(&self) -> bool {
-        self.tracks
-            .iter()
-            .any(|t| t.kind == "VIDEO" && t.source == "CAMERA" && t.name == "screen" && !t.muted)
+        self.tracks.iter().any(|t| {
+            t.kind == "VIDEO" && t.source == "CAMERA" && t.name == "screen-light" && !t.muted
+        })
     }
 }
 

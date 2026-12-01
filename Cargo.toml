@@ -45,6 +45,14 @@ cast_possible_truncation = "allow"
 cast_sign_loss = "allow"
 module_name_repetitions = "allow"
 
+# Disk space (ADR-0079): full debug info made `target` grow to ~100 GB. Our crates keep line
+# tables (backtraces and panics still point at lines), dependencies — libwebrtc's bindings, tract,
+# Tauri — keep none: nobody steps through them, and they are most of the `.pdb` bulk.
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+
 # The suppressor runs in real time: without optimization it cannot keep up, in `pnpm dev` and
 # in the tests (ADR-0073).
 [profile.dev.package.deep_filter]

@@ -1,9 +1,13 @@
-//! Screen streams (M6, ADR-0049). A stream publishes into the voice room already joined:
-//! on Windows, capture (a window directly, ADR-0060; a screen through the SDK) → H.264 through Media Foundation → the SDK's pre-encoded
-//! path. Other systems come with step 6.
+//! Screen streams (M6, ADR-0049). On Windows, capture (a window directly, ADR-0060; a screen
+//! through the SDK) → H.264 through Media Foundation → the SDK's pre-encoded path, straight to
+//! each viewer over a connection of its own; the voice room carries the setting up, the sound
+//! and the light layer for whoever no connection reaches (ADR-0081). Other systems come with
+//! step 6.
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(windows)]
+mod direct;
 #[cfg(windows)]
 mod h264;
 #[cfg(windows)]
@@ -61,23 +65,55 @@ pub struct StreamQuality {
 }
 
 /// The most bits per second for a quality: the same picture quality in every row. Less goes
-/// out when the picture needs less or `WebRTC` finds less room on the link (ADR-0063).
+/// out when the picture needs less or `WebRTC` finds less room on the link. Half of the
+/// ADR-0063 table, the same proportions (ADR-0080).
 #[must_use]
 pub const fn bitrate(quality: StreamQuality) -> u32 {
     let high_rate = quality.fps >= 60;
     match (quality.height, high_rate) {
-        (1440.., true) => 40_000_000,
-        (1440.., false) | (1080.., true) => 20_000_000,
-        (1080.., false) => 12_000_000,
-        (_, true) => 10_000_000,
-        (_, false) => 6_000_000,
+        (1440.., true) => 20_000_000,
+        (1440.., false) | (1080.., true) => 10_000_000,
+        (1080.., false) => 6_000_000,
+        (_, true) => 5_000_000,
+        (_, false) => 3_000_000,
     }
 }
 
-/// The stream's two video tracks, by name (ADR-0065). LiveKit stops a video track that does not
-/// fit a viewer's line only if it is not `SCREEN_SHARE`, so they are published as a camera.
-pub(crate) const FULL_TRACK: &str = "screen";
+/// A ceiling to try by eye instead of the table: `OC_STREAM_BITRATE=20` (Мбит/с), debug builds
+/// only (ADR-0080). Read once.
 #[cfg(windows)]
+pub(crate) fn bitrate_override() -> Option<u32> {
+    #[cfg(debug_assertions)]
+    {
+        static OVERRIDE: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+        *OVERRIDE.get_or_init(|| {
+            let mbit = std::env::var("OC_STREAM_BITRATE").ok()?;
+            let value = parse_mbit(&mbit);
+            match value {
+                Some(bits) => eprintln!("[oc-stream] ceiling from OC_STREAM_BITRATE: {bits} bit/s"),
+                None => eprintln!("[oc-stream] OC_STREAM_BITRATE={mbit} is not Мбит/с, ignored"),
+            }
+            value
+        })
+    }
+    #[cfg(not(debug_assertions))]
+    None
+}
+
+/// "20" or "12.5" Мбит/с → bits per second; between 0.3 and 100.
+#[cfg(windows)]
+fn parse_mbit(text: &str) -> Option<u32> {
+    let mbit: f64 = text.trim().replace(',', ".").parse().ok()?;
+    (0.3..=100.0)
+        .contains(&mbit)
+        .then(|| (mbit * 1_000_000.0).round() as u32)
+}
+
+/// The stream's two video tracks, by name (ADR-0065). The full one goes only on direct
+/// connections; the light one is also in the room, as a camera, and is the stream's sign there:
+/// the camp and everyone in the channel tell a stream by it (ADR-0081).
+#[cfg(windows)]
+pub(crate) const FULL_TRACK: &str = "screen";
 pub(crate) const LIGHT_TRACK: &str = "screen-light";
 #[cfg_attr(
     not(windows),
@@ -107,6 +143,52 @@ pub(crate) const fn light_bitrate(quality: StreamQuality) -> u32 {
         3_000_000
     } else {
         1_500_000
+    }
+}
+
+/// `wss://host:port` of the camp (ADR-0019) → `stun:host:port`: the same port over UDP answers
+/// STUN for direct streams (ADR-0081).
+#[must_use]
+pub fn stun_url(voice_url: &str) -> Option<String> {
+    let authority = voice_url.strip_prefix("wss://")?.trim_end_matches('/');
+    (!authority.is_empty() && !authority.contains('/')).then(|| format!("stun:{authority}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stun_url;
+
+    #[test]
+    fn the_camps_port_answers_stun() {
+        assert_eq!(
+            stun_url("wss://192.168.1.10:7780").as_deref(),
+            Some("stun:192.168.1.10:7780")
+        );
+        assert_eq!(
+            stun_url("wss://camp.example.org:7780/").as_deref(),
+            Some("stun:camp.example.org:7780")
+        );
+        assert_eq!(
+            stun_url("wss://[::1]:7780").as_deref(),
+            Some("stun:[::1]:7780")
+        );
+        assert_eq!(
+            stun_url("ws://127.0.0.1:7880"),
+            None,
+            "LiveKit itself, in tests"
+        );
+        assert_eq!(stun_url("wss://h:1/rtc"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_ceiling_to_try_is_read_in_megabits() {
+        use super::parse_mbit;
+        assert_eq!(parse_mbit("20"), Some(20_000_000));
+        assert_eq!(parse_mbit(" 12,5 "), Some(12_500_000));
+        assert_eq!(parse_mbit("0.1"), None, "below anything watchable");
+        assert_eq!(parse_mbit("500"), None, "more than any line");
+        assert_eq!(parse_mbit("fast"), None);
     }
 }
 
@@ -195,6 +277,7 @@ mod other {
     impl ScreenStream {
         pub fn start(
             _room: Arc<Room>,
+            _stun: Option<String>,
             _kind: SourceKind,
             _id: u64,
             _quality: StreamQuality,
@@ -223,6 +306,7 @@ mod other {
     impl Viewer {
         pub fn start(
             _room: Arc<Room>,
+            _stun: Option<String>,
             _user_id: String,
             _name: String,
             _window: WebviewWindow,

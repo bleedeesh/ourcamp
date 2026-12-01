@@ -42,7 +42,7 @@ export const KIND_TITLE: Record<AddressKind, string> = {
   router: "Интернет через роутер",
 };
 
-const PORTS = "Порты 7780 и 7881 (TCP) и 7882 (UDP) должны быть открыты.";
+const PORTS = "Порты 7780 и 7881 (TCP), 7780 и 7882 (UDP) должны быть открыты.";
 
 /** What friends need for a kind of address. */
 function needs(kind: AddressKind): string {
@@ -89,7 +89,7 @@ export function portsLine(ports: Ports | null): { text: string; warn: boolean } 
             warn: false,
           };
     case "failed":
-      return { text: `Не получилось открыть порты: ${ports.message}. Откройте 7780 и 7881 (TCP), 7882 (UDP) в настройках роутера вручную.`, warn: true };
+      return { text: `Не получилось открыть порты: ${ports.message}. Откройте 7780 и 7881 (TCP), 7780 и 7882 (UDP) в настройках роутера вручную.`, warn: true };
   }
 }
 
