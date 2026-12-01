@@ -175,6 +175,35 @@ jobs:
         env:
           # Clears the inherited error mode, without which a crash leaves no dump (ADR-0089).
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER: pwsh -NoProfile -ExecutionPolicy Bypass -File ${{ github.workspace }}/dev/crash-runner.ps1
+      # Streams are Windows only (ADR-0056), and the `voice` job's LiveKit is Docker on
+      # Linux: here the same release binary runs in dev mode instead (ADR-0093). In the
+      # same step as the tests: the runner ends what a step started when the step ends.
+      # One at a time: every camp's first channel is the same room (ADR-0053). Left out:
+      # the tests of a real screen, window and sound device — a runner has none to show.
+      - name: Stream tests against LiveKit
+        if: runner.os == 'Windows'
+        run: |
+          node dev/fetch-livekit.ts
+          $livekit = Start-Process -PassThru -FilePath dev/bin/livekit-server.exe `
+            -ArgumentList '--dev','--bind','127.0.0.1','--node-ip','127.0.0.1' `
+            -RedirectStandardOutput "$env:RUNNER_TEMP/livekit.out" -RedirectStandardError "$env:RUNNER_TEMP/livekit.err"
+          $up = $false
+          for ($i = 0; $i -lt 30 -and -not $up; $i++) {
+            try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:7880 | Out-Null; $up = $true } catch { Start-Sleep 1 }
+          }
+          if (-not $up) { Write-Error "LiveKit did not answer on 7880 within 30 s"; exit 1 }
+          cargo test -p ourcamp-desktop --lib -- stream:: --ignored --test-threads=1 `
+            --skip a_real_window_is_captured_resized_and_lost `
+            --skip the_real_screen_reaches_a_viewer_at_speed `
+            --skip loopback_hears_the_chosen_process_and_leaves_out_the_other
+          $tests = $LASTEXITCODE
+          Stop-Process -Id $livekit.Id
+          exit $tests
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER: pwsh -NoProfile -ExecutionPolicy Bypass -File ${{ github.workspace }}/dev/crash-runner.ps1
+      - name: LiveKit logs
+        if: failure() && runner.os == 'Windows'
+        run: Get-Content "$env:RUNNER_TEMP/livekit.err" -Tail 200
       - name: Crash stacks
         if: failure() && runner.os == 'Windows'
         run: node dev/crash-dumps.ts report "$env:RUNNER_TEMP/dumps" target/debug "$env:RUNNER_TEMP/crash"
