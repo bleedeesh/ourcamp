@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the Linux server archive on this machine under systemd and checks it end to
 # end (ADR-0043): CI's server-linux job runs it on a throwaway runner.
-#   dev/test-server-install.sh target/pack/ourcamp-server-…-linux-x64.tar.gz
+#   dev/test-server-install.sh target/pack/OurCamp-Server-…-linux-x64.tar.gz
 # Not for a machine you care about: it installs ourcamp-server for real.
 set -eu
 

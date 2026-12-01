@@ -86,9 +86,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows
-          path: |
-            target/pack/*-setup.exe
-            target/pack/*-setup.exe.sha256
+          path: target/pack/*-windows-x64.exe
           if-no-files-found: error
 
   linux:
@@ -114,11 +112,11 @@ jobs:
       - run: node dev/fetch-livekit.ts
       - run: node dev/pack-server.ts
       # Installed and checked for real before it goes out, as in CI.
-      - run: sh dev/test-server-install.sh target/pack/ourcamp-server-*-linux-${{ matrix.arch }}.tar.gz
+      - run: sh dev/test-server-install.sh target/pack/OurCamp-Server-*-linux-${{ matrix.arch }}.tar.gz
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: linux-${{ matrix.arch }}
-          path: target/pack/ourcamp-server-*.tar.gz*
+          path: target/pack/OurCamp-Server-*.tar.gz
           if-no-files-found: error
 
   sign:
@@ -206,7 +204,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
-          for pair in "desktop OurCamp_${VERSION}_x64-setup.exe" "server OurCamp-Server_${VERSION}_x64-setup.exe"; do
+          for pair in "desktop OurCamp-${VERSION}-windows-x64.exe" "server OurCamp-Server-${VERSION}-windows-x64.exe"; do
             set -- $pair
             test "$(jq -r ".apps.$1.url" release/latest.json)" = "$base/$2"
             test "$(jq -r ".apps.$1.size" release/latest.json)" = "$(stat -c %s "release/$2")"

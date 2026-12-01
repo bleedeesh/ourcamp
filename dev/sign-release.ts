@@ -15,10 +15,20 @@ import { makeManifest, publicKeyHex, signedMessage, type App, type Installer } f
 
 const root = join(import.meta.dirname, "..");
 
-/** Which app a release file is, by the name `pack-installers` gives it; `null` if neither. */
+/**
+ * What a release calls the installer Tauri built (ADR-0085): the system in the name, no spaces
+ * (GitHub would turn them into dots). `null` for anything else, an older version's included.
+ */
+export function releaseName(built: string, version: string): string | null {
+  if (built === `OurCamp_${version}_x64-setup.exe`) return `OurCamp-${version}-windows-x64.exe`;
+  if (built === `OurCamp Server_${version}_x64-setup.exe`) return `OurCamp-Server-${version}-windows-x64.exe`;
+  return null;
+}
+
+/** Which app a release file is, by the name `releaseName` gives it; `null` if neither. */
 export function appOf(file: string, version: string): App | null {
-  if (file === `OurCamp_${version}_x64-setup.exe`) return "desktop";
-  if (file === `OurCamp-Server_${version}_x64-setup.exe`) return "server";
+  if (file === `OurCamp-${version}-windows-x64.exe`) return "desktop";
+  if (file === `OurCamp-Server-${version}-windows-x64.exe`) return "server";
   return null;
 }
 
