@@ -101,6 +101,16 @@
   color: var(--text-muted);
 }
 
+/* How busy the camp is (ADR-0090). */
+.status__load {
+  color: var(--text-faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .status__dot {
   width: 8px;
   height: 8px;

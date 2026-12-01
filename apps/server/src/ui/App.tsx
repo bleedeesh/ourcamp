@@ -8,6 +8,7 @@ import { isTauri, type ServerApi } from "../api.ts";
 import {
   crowd,
   headline,
+  loadLine,
   ROLE_LABEL,
   STARTING,
   voice,
@@ -198,6 +199,7 @@ export function App({ api }: { api: ServerApi }) {
   };
   const menuMember = menu === null ? undefined : status.members.find((m) => m.userId === menu.userId);
   const { phase } = status;
+  const load = loadLine(status.load);
 
   return (
     <div className="app">
@@ -216,6 +218,14 @@ export function App({ api }: { api: ServerApi }) {
               <span className="status__dot" aria-hidden="true" />
               {headline(status)}
             </span>
+            {load !== null && (
+              <span
+                className="status__load"
+                title="Сколько сервер отдаёт участникам: голос каждого идёт каждому слушателю. Это занимает исходящий канал вашего интернета."
+              >
+                {load}
+              </span>
+            )}
           </div>
         </section>
 

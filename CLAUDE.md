@@ -61,7 +61,8 @@
   `async` идут на UI-потоке без tokio). Тесты с сервером — `#[ignore]`, нужен `pnpm livekit`; тесты приложения с ним — только `--test-threads=1`, у них одна комната (ADR-0053).
 - `apps/server` — окно сервера лагеря (Tauri, ADR-0023, `pnpm server:window`): `oc-server` в процессе,
   снимок `ServerStatus` (`src-tauri/src/status.rs`) → событие `server://status`; трей, крестик прячет окно.
-  UI — `src/ui/App.tsx`, тексты в `src/status.ts` (тесты). Вёрстка в браузере — `server-ui` (порт 5175).
+  UI — `src/ui/App.tsx`, тексты в `src/status.ts` (тесты). Строка нагрузки — `Load` в снимке: байты из Prometheus
+  управляемого LiveKit на loopback (`livekit/traffic.rs`, `Running::traffic`), число стримов (ADR-0090). Вёрстка в браузере — `server-ui` (порт 5175).
 - `packages/ui` — общее для двух окон: токены темы, `base.css`, `Campfire.tsx`, `Icon.tsx` (Lucide), `clipboard.ts`, `useDragMove.tsx` (перетаскивание людей по каналам, ADR-0029), `Select.tsx` (свой список вместо `<select>`, ADR-0038),
   `tauri-events.ts` (исходниками, компилирует Vite приложения).
 - `apps/desktop/src` — `CampsController` (`domain/camps.ts`: пустое состояние, вход по ссылке,

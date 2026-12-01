@@ -124,10 +124,17 @@ impl Host {
                 let base = Base::of(&camp);
                 let state = camp.camp_state();
                 let pid = camp.livekit_pid_changes();
+                let traffic = camp.traffic();
                 let ports = camp.ports();
                 self.set_ports(&ports.borrow());
-                self.publish(&app, snapshot(&base, &state.borrow(), camp.livekit_pid()));
-                tauri::async_runtime::spawn(Arc::clone(&self).follow(app, base, state, pid, ports));
+                let measured = traffic.as_ref().and_then(|t| *t.borrow());
+                self.publish(
+                    &app,
+                    snapshot(&base, &state.borrow(), camp.livekit_pid(), measured),
+                );
+                tauri::async_runtime::spawn(
+                    Arc::clone(&self).follow(app, base, state, pid, traffic, ports),
+                );
                 *running = Some(camp);
             }
             Err(message) => {
@@ -145,6 +152,7 @@ impl Host {
         base: Base,
         mut state: watch::Receiver<Arc<oc_proto::CampState>>,
         mut pid: Option<watch::Receiver<Option<u32>>>,
+        mut traffic: Option<watch::Receiver<Option<oc_server::Traffic>>>,
         mut ports: watch::Receiver<PortsState>,
     ) {
         loop {
@@ -154,9 +162,17 @@ impl Host {
                     None => std::future::pending().await,
                 }
             };
+            // Every 2 s with the camp's own LiveKit (ADR-0090).
+            let traffic_changed = async {
+                match traffic.as_mut() {
+                    Some(traffic) => traffic.changed().await.is_ok(),
+                    None => std::future::pending().await,
+                }
+            };
             let alive = tokio::select! {
                 changed = state.changed() => changed.is_ok(),
                 alive = pid_changed => alive,
+                alive = traffic_changed => alive,
                 changed = ports.changed() => {
                     self.set_ports(&ports.borrow_and_update());
                     changed.is_ok()
@@ -166,7 +182,8 @@ impl Host {
                 return;
             }
             let livekit_pid = pid.as_ref().and_then(|p| *p.borrow());
-            let status = snapshot(&base, &state.borrow_and_update(), livekit_pid);
+            let measured = traffic.as_mut().and_then(|t| *t.borrow_and_update());
+            let status = snapshot(&base, &state.borrow_and_update(), livekit_pid, measured);
             self.publish(&app, status);
         }
     }

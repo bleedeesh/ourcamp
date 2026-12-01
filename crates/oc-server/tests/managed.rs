@@ -121,6 +121,15 @@ async fn the_camp_runs_its_own_livekit_with_a_key_of_its_own() {
         .unwrap();
     assert_eq!(validate(&running, &session).await, 200);
 
+    // ADR-0090: its byte counters are read, and an empty camp sends next to nothing.
+    let mut traffic = running.traffic().expect("managed LiveKit has a meter");
+    let measured = tokio::time::timeout(Duration::from_secs(15), traffic.wait_for(Option::is_some))
+        .await
+        .expect("a rate within a few readings")
+        .unwrap()
+        .expect("known");
+    assert!(measured.sent_bps < 10_000, "{measured:?}");
+
     let keys = std::fs::read_to_string(dir.join("livekit-keys.json")).unwrap();
     assert!(!keys.contains("devkey"), "a generated key, not the dev one");
     running.stop().await;

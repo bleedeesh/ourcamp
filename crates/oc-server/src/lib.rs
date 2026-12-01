@@ -42,7 +42,8 @@ use certificate::DomainCertificate;
 pub use certificate::{CertificateError, CertificateFiles};
 use livekit::Supervisor;
 pub use livekit::{
-    find_binary as find_livekit, ManagedLiveKit, DEFAULT_RTC_TCP_PORT, DEFAULT_RTC_UDP_PORT,
+    find_binary as find_livekit, ManagedLiveKit, Traffic, DEFAULT_RTC_TCP_PORT,
+    DEFAULT_RTC_UDP_PORT,
 };
 pub use manage::{ManageError, Manager, MAX_CAMP_NAME, MAX_CHANNEL_NAME};
 pub use oc_proto::API_VERSION;
@@ -198,6 +199,12 @@ impl Running {
     #[must_use]
     pub fn livekit_pid_changes(&self) -> Option<watch::Receiver<Option<u32>>> {
         self.livekit.as_ref().map(Supervisor::pid_changes)
+    }
+
+    /// What the camp's own LiveKit sends and receives (ADR-0090); `None` in `external` mode.
+    #[must_use]
+    pub fn traffic(&self) -> Option<watch::Receiver<Option<Traffic>>> {
+        self.livekit.as_ref().map(Supervisor::traffic)
     }
 
     /// Who is in the camp and at which campfire — the same snapshots members get on
