@@ -29,6 +29,8 @@ body {
   color: var(--text-2);
   font: 16px/1.6 var(--font);
   -webkit-font-smoothing: antialiased;
+  /* The glow of the first screen reaches past the content column, never into a horizontal scroll. */
+  overflow-x: clip;
 }
 
 a {
@@ -109,11 +111,33 @@ h3 {
 
 /* Hero */
 .hero {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 56px;
   align-items: center;
   padding: 56px 0 72px;
+}
+
+/* A campfire seen at night, in the logo's violet only: light rising from below the app window,
+   and sparks drifting up from it. Behind the content, ignored by the mouse. Every glow ends
+   inside the box (radius × stop < distance to the edge), or its edge would show as a line. */
+.hero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -120px -240px -40px 38%;
+  pointer-events: none;
+  background:
+    radial-gradient(3px 3px at 46% 92%, rgba(201, 192, 255, 0.85) 50%, transparent 51%),
+    radial-gradient(2px 2px at 70% 30%, rgba(179, 168, 255, 0.8) 50%, transparent 51%),
+    radial-gradient(2.5px 2.5px at 64% 12%, rgba(201, 192, 255, 0.6) 50%, transparent 51%),
+    radial-gradient(2px 2px at 92% 40%, rgba(179, 168, 255, 0.6) 50%, transparent 51%),
+    radial-gradient(2px 2px at 76% 56%, rgba(179, 168, 255, 0.7) 50%, transparent 51%),
+    radial-gradient(2.5px 2.5px at 88% 84%, rgba(201, 192, 255, 0.7) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 84% 10%, rgba(179, 168, 255, 0.5) 50%, transparent 51%),
+    radial-gradient(ellipse 46% 40% at 55% 68%, rgba(139, 124, 246, 0.5), transparent 72%),
+    radial-gradient(ellipse 48% 46% at 55% 62%, rgba(139, 124, 246, 0.2), transparent 75%);
 }
 
 .hero h1 {
@@ -141,40 +165,46 @@ h3 {
   gap: 12px 18px;
 }
 
+/* The download button "by the fire": dark, the campfire in it, a violet-to-ember edge and its glow. */
 .button {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 13px 22px;
-  border-radius: 12px;
-  background: var(--accent);
-  color: var(--on-accent);
+  gap: 12px;
+  padding: 12px 26px 12px 16px;
+  border: 1.5px solid transparent;
+  border-radius: 14px;
+  background:
+    linear-gradient(#161418, #161418) padding-box,
+    linear-gradient(120deg, var(--accent), #ff9a4c) border-box;
+  box-shadow: 0 0 28px -6px rgba(255, 154, 76, 0.45), 0 0 40px -10px rgba(139, 124, 246, 0.6);
+  color: var(--text);
   font-weight: 700;
   font-size: 17px;
+  line-height: 1.3;
   text-decoration: none;
-  transition: filter 0.15s;
+  transition: box-shadow 0.2s, transform 0.2s;
 }
 
 .button:hover {
-  filter: brightness(1.1);
+  box-shadow: 0 0 34px -4px rgba(255, 154, 76, 0.55), 0 0 52px -8px rgba(139, 124, 246, 0.75);
+  transform: translateY(-1px);
+}
+
+.button img {
+  width: 32px;
+  height: 32px;
 }
 
 .button small {
+  display: block;
+  color: var(--text-muted);
   font-weight: 600;
-  opacity: 0.7;
   font-size: 14px;
 }
 
-.button.secondary {
-  background: var(--surface);
-  color: var(--text);
-  font-size: 15px;
-  padding: 10px 16px;
-}
-
-.button.secondary:hover {
-  background: var(--surface-2);
-  filter: none;
+/* " · 25 MB" only once the size is known. */
+.button small [data-size]:not(:empty)::before {
+  content: " · ";
 }
 
 .note {
@@ -500,6 +530,11 @@ footer a {
 
   .window {
     margin: 0 auto;
+  }
+
+  /* Under the window, which is centred now; no wider than the screen. */
+  .hero::before {
+    inset: 30% -24px -20px;
   }
 
   .grid,
