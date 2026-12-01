@@ -7,7 +7,7 @@
 //! docs/decisions/0009-mic-processing-webrtc-apm.md.
 //!
 //! ```text
-//! cpal input ──ring──► oc-mic thread: APM.process_stream ─► NativeAudioSource ─► Opus
+//! cpal input ──ring──► oc-mic thread: [resample to 48 kHz] ─► APM.process_stream ─► NativeAudioSource ─► Opus
 //! mixer output ─tap──►               APM.process_reverse_stream (echo reference)
 //! ```
 
@@ -25,9 +25,11 @@ use oc_audio::gate::{MicGate, Opener, DEFAULT_THRESHOLD_DB, MAX_THRESHOLD_DB, MI
 use oc_audio::meter::{rms_dbfs, SpeechDetector, SpeechDetectorConfig, SILENCE_DB};
 use oc_audio::mixer::OutputTap;
 use oc_audio::pcm::{f32_to_i16, i16_to_f32};
+use oc_audio::resample::Resampler;
+use oc_audio::ring::Consumer;
 
 use crate::audio::devices::{talk_key_down, Alarm};
-use crate::audio::input;
+use crate::audio::input::{self, InputError};
 use crate::audio::output::DeviceLatency;
 use crate::voice::denoise::{self, Denoiser};
 
@@ -476,6 +478,11 @@ fn run(
         "[oc-voice] microphone: {} @ {} Hz",
         capture.device_name, capture.sample_rate
     );
+    // From here on everything runs at 48 kHz, whatever the device records at (ADR-0088).
+    let Some(mut voice) = AtVoiceRate::new(capture.sample_rate) else {
+        let _ = ready.send(Err(InputError::UnsupportedFormat.to_string()));
+        return;
+    };
 
     // Processing is ours (APM below); the source must not run its own.
     let options = AudioSourceOptions {
@@ -484,19 +491,19 @@ fn run(
         auto_gain_control: false,
     };
     // Queue 0: frames go straight to the encoder, no extra buffering latency.
-    let source = NativeAudioSource::new(options, capture.sample_rate, 1, 0);
+    let source = NativeAudioSource::new(options, VOICE_RATE, 1, 0);
     let _ = ready.send(Ok(Started {
         source: source.clone(),
         device_name: capture.device_name.clone(),
     }));
 
-    let mut chain = Chain::new(shared.control.processing(), capture.sample_rate);
-    let mut mic = Frame::new(capture.sample_rate);
+    let mut chain = Chain::new(shared.control.processing(), VOICE_RATE);
+    let mut mic = Frame::new(VOICE_RATE);
     // An output rate that does not give whole 10 ms frames (very rare) means no echo
     // reference; everything else still works.
     let mut reference = reference_frame(lease.tap());
-    let mut detector = SpeechDetector::new(SpeechDetectorConfig::voice(capture.sample_rate));
-    let mut gate = MicGate::new(capture.sample_rate);
+    let mut detector = SpeechDetector::new(SpeechDetectorConfig::voice(VOICE_RATE));
+    let mut gate = MicGate::new(VOICE_RATE);
     let mut reported_error = false;
     let mut report = |what: &str, e: &dyn std::fmt::Display| {
         if !reported_error {
@@ -513,17 +520,17 @@ fn run(
         }
         let tap = lease.tap();
 
-        let backlog = capture.samples.available();
+        let backlog = voice.available(&mut capture.samples);
         if backlog > mic.len() * MAX_CAPTURE_BACKLOG_FRAMES {
-            capture.samples.skip(backlog - mic.len());
+            voice.skip(&mut capture.samples, backlog - mic.len());
         }
 
-        while capture.samples.available() >= mic.len() {
+        while voice.available(&mut capture.samples) >= mic.len() {
             // A switch in the settings: a new chain starts its adaptation over, and that is
             // heard for a moment only when someone flips it.
             let wanted = shared.control.processing();
             if wanted != chain.processing {
-                chain = Chain::new(wanted, capture.sample_rate);
+                chain = Chain::new(wanted, VOICE_RATE);
             }
 
             if let Some(reference) = reference.as_mut() {
@@ -537,7 +544,7 @@ fn run(
                 }
             }
 
-            capture.samples.pop_slice(&mut mic.f32);
+            voice.pop(&mut capture.samples, &mut mic.f32);
             f32_to_i16(&mic.f32, &mut mic.i16);
             let delay = output_latency.ms() + capture.latency.ms();
             let delay = i32::try_from(delay).unwrap_or(i32::MAX);
@@ -579,6 +586,68 @@ fn run(
     // `lease` drops here and puts the tap back.
 }
 
+/// The rate the whole microphone path runs at: Opus's and the noise model's (ADR-0073, 0088).
+const VOICE_RATE: u32 = denoise::RATE;
+
+/// The microphone at [`VOICE_RATE`]: straight from the ring when the device records at it,
+/// through a [`Resampler`] otherwise, so the noise model works with every microphone (ADR-0088).
+struct AtVoiceRate {
+    resampler: Option<Resampler>,
+    /// What the device gave, before conversion.
+    raw: Vec<f32>,
+    /// Converted and not yet taken.
+    ready: Vec<f32>,
+}
+
+impl AtVoiceRate {
+    /// `None` for a rate the resampler refuses (none of the usual ones).
+    fn new(device_rate: u32) -> Option<Self> {
+        let resampler = if device_rate == VOICE_RATE {
+            None
+        } else {
+            Some(Resampler::new(device_rate, VOICE_RATE)?)
+        };
+        Some(Self {
+            resampler,
+            raw: Vec::new(),
+            ready: Vec::new(),
+        })
+    }
+
+    /// Samples at the voice rate there are to take; converts whatever the device gave.
+    fn available(&mut self, ring: &mut Consumer) -> usize {
+        let Some(resampler) = self.resampler.as_mut() else {
+            return ring.available();
+        };
+        let fresh = ring.available();
+        if fresh > 0 {
+            self.raw.resize(fresh, 0.0);
+            let got = ring.pop_slice(&mut self.raw);
+            resampler.process(&self.raw[..got], &mut self.ready);
+        }
+        self.ready.len()
+    }
+
+    /// Drops the `n` oldest samples (at the voice rate).
+    fn skip(&mut self, ring: &mut Consumer, n: usize) {
+        if self.resampler.is_none() {
+            ring.skip(n);
+        } else {
+            self.ready.drain(..n.min(self.ready.len()));
+        }
+    }
+
+    /// Fills `out`; [`Self::available`] said there is enough.
+    fn pop(&mut self, ring: &mut Consumer, out: &mut [f32]) {
+        if self.resampler.is_none() {
+            ring.pop_slice(out);
+        } else {
+            out.copy_from_slice(&self.ready[..out.len()]);
+            self.ready.drain(..out.len());
+        }
+    }
+}
+
 /// A frame to read `tap` into, from now on: whatever was played before is irrelevant to this
 /// microphone. `None` means no echo reference, and everything else still works.
 fn reference_frame(tap: &mut OutputTap) -> Option<Frame> {
@@ -595,6 +664,33 @@ fn reference_frame(tap: &mut OutputTap) -> Option<Frame> {
 mod tests {
     use super::*;
     use oc_audio::mixer::{mixer, MixerConfig};
+    use oc_audio::ring::ring_buffer;
+
+    /// ADR-0088: a 44.1 kHz microphone comes out as 48 kHz frames, the same 10 ms each.
+    #[test]
+    fn a_microphone_at_another_rate_gives_voice_rate_frames() {
+        let (mut device, mut ring) = ring_buffer(44_100);
+        let mut voice = AtVoiceRate::new(44_100).expect("a usual rate");
+        let mut frame = vec![0.0; (VOICE_RATE / 100) as usize];
+        let mut frames = 0;
+        for _ in 0..100 {
+            device.push_slice(&[0.25; 441]);
+            while voice.available(&mut ring) >= frame.len() {
+                voice.pop(&mut ring, &mut frame);
+                frames += 1;
+            }
+        }
+        assert!((99..=100).contains(&frames), "{frames} frames for a second");
+        assert!(
+            frame.iter().all(|&x| (x - 0.25).abs() < 1e-3),
+            "a steady level stays"
+        );
+
+        assert!(
+            AtVoiceRate::new(VOICE_RATE).unwrap().resampler.is_none(),
+            "48 kHz goes straight"
+        );
+    }
 
     /// Ten seconds of the chain's work on noise, in 10 ms frames; the level of the last second,
     /// dBFS. `echo`: the noise is what a loudspeaker plays, and the microphone hears it 50 ms later.
