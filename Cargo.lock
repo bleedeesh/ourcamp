@@ -3881,7 +3881,7 @@ dependencies = [
 
 [[package]]
 name = "oc-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "bytes",
@@ -4029,7 +4029,7 @@ dependencies = [
 
 [[package]]
 name = "ourcamp-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cpal",
  "deep_filter",
@@ -4057,7 +4057,7 @@ dependencies = [
 
 [[package]]
 name = "ourcamp-server-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "oc-invite",
  "oc-proto",
