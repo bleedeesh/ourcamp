@@ -17,6 +17,7 @@ import {
 } from "../status.ts";
 import { CampName, Channels, useAction, type Dragging } from "./CampSettings.tsx";
 import { Select } from "@ourcamp/ui/Select.tsx";
+import { UpdateBar } from "@ourcamp/ui/UpdateBar.tsx";
 import { FriendsLink } from "./FriendsLink.tsx";
 import { MemberAvatar } from "./MemberAvatar.tsx";
 import { MemberMenu, type MenuAt } from "./MemberMenu.tsx";
@@ -200,6 +201,7 @@ export function App({ api }: { api: ServerApi }) {
   return (
     <div className="app">
       <TitleBar />
+      <UpdateBar kind="server" />
       <main className="app__body">
         <section className={`status status--${phase.kind}`}>
           <Campfire size={44} server />

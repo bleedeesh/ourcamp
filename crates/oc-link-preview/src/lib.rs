@@ -1,40 +1,23 @@
 //! What a link leads to, for a card in a chat (ADR-0077). The sender's app asks, so a page
 //! learns no more than that someone opened a link from this address, and a camp asks nothing.
 //!
-//! Everything here treats the internet as hostile: only public addresses (checked after name
-//! resolution and on every redirect, then connected to directly), limits on size and time.
+//! The fetch itself, and its care with a hostile internet, is `oc_web`'s; here are the limits
+//! of size and time a card is worth, and the reading of what came.
 
-mod address;
 mod html;
 
 use std::io;
-use std::net::SocketAddr;
 use std::time::Duration;
 
-use bytes::Bytes;
-use http_body_util::{BodyExt, Empty};
-use hyper::body::Incoming;
-use hyper::header::{
-    ACCEPT, ACCEPT_ENCODING, ACCEPT_LANGUAGE, CONTENT_TYPE, HOST, LOCATION, USER_AGENT,
-};
-use hyper::{Request, Response};
-use hyper_util::rt::TokioIo;
-use oc_tls::Trust;
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::TcpStream;
-use tokio_rustls::TlsConnector;
-use url::Url;
+use oc_web::{parse, Fetcher, Url, WebError};
 
-pub use address::is_public;
 pub use html::{charset_of, read_page, PageInfo};
+pub use oc_web::is_public;
 
 /// The whole of reading a page, redirects included.
 const PAGE_TIMEOUT: Duration = Duration::from_secs(8);
 /// The whole of fetching its picture: they are heavier, and a card can go without.
 const PICTURE_TIMEOUT: Duration = Duration::from_secs(12);
-/// Each attempt to connect, of a name's several addresses.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
-const MAX_REDIRECTS: usize = 5;
 /// Of a page: heads come first, and the rest of it is not needed.
 const MAX_PAGE_BYTES: usize = 1024 * 1024;
 /// Of a picture: what a camp keeps at most, a GIF.
@@ -74,41 +57,30 @@ impl From<io::Error> for PreviewError {
     }
 }
 
+impl From<WebError> for PreviewError {
+    fn from(e: WebError) -> Self {
+        match e {
+            WebError::BadUrl => Self::BadUrl,
+            WebError::NotPublic => Self::NotPublic,
+            WebError::Redirects => Self::Redirects,
+            WebError::Unreachable(e) => Self::Unreachable(e),
+        }
+    }
+}
+
 /// Fetches a preview of `link`.
 ///
 /// # Errors
 /// See [`PreviewError`].
 pub async fn preview(link: &str) -> Result<Preview, PreviewError> {
-    Fetcher {
-        allowed: is_public,
-        trust: Trust::of(None),
-    }
-    .preview(link)
-    .await
+    preview_with(&Fetcher::internet(AGENT), link).await
 }
 
-/// A fetch's rules. Tests bring their own `allowed`: they have only loopback to talk to.
-struct Fetcher {
-    allowed: fn(std::net::IpAddr) -> bool,
-    trust: Trust,
-}
-
-/// A successful answer: the address it finally came from, its `Content-Type`, its body.
+/// A successful answer read: the address it finally came from, its `Content-Type`, its body.
 struct Fetched {
     url: Url,
     content_type: String,
     body: Vec<u8>,
-}
-
-/// A link is fetchable only if it is `http(s)` and carries no login: a link like
-/// `https://bank@evil.example` is made to mislead, and a password must not be sent anywhere.
-fn parse(link: &str) -> Result<Url, PreviewError> {
-    let url = Url::parse(link).map_err(|_| PreviewError::BadUrl)?;
-    let web = matches!(url.scheme(), "http" | "https");
-    if !web || !url.username().is_empty() || url.password().is_some() || url.host().is_none() {
-        return Err(PreviewError::BadUrl);
-    }
-    Ok(url)
 }
 
 /// The address to hand to a browser, in its plain form: `None` for anything but the web and
@@ -147,202 +119,91 @@ fn cut(text: &str, max: usize) -> String {
     format!("{}…", kept.trim_end())
 }
 
-impl Fetcher {
-    async fn preview(&self, link: &str) -> Result<Preview, PreviewError> {
-        let timeout = |e: tokio::time::error::Elapsed| {
-            PreviewError::Unreachable(io::Error::new(io::ErrorKind::TimedOut, e))
-        };
-        // The picture may be asked for straight away: then it is the whole of it.
-        let page = tokio::time::timeout(
-            PAGE_TIMEOUT,
-            self.fetch(
-                parse(link)?,
-                "text/html,application/xhtml+xml,image/gif,image/*;q=0.8",
-                MAX_PAGE_BYTES,
-            ),
-        )
-        .await
-        .map_err(timeout)??;
+async fn preview_with(web: &Fetcher, link: &str) -> Result<Preview, PreviewError> {
+    let timeout = |e: tokio::time::error::Elapsed| {
+        PreviewError::Unreachable(io::Error::new(io::ErrorKind::TimedOut, e))
+    };
+    // The picture may be asked for straight away: then it is the whole of it.
+    let page = tokio::time::timeout(
+        PAGE_TIMEOUT,
+        fetch(
+            web,
+            parse(link)?,
+            "text/html,application/xhtml+xml,image/gif,image/*;q=0.8",
+            MAX_PAGE_BYTES,
+        ),
+    )
+    .await
+    .map_err(timeout)??;
 
-        if is_picture(&page.content_type) {
-            // Cut at the page's limit, it is fetched again in full.
-            let picture = if page.body.len() < MAX_PAGE_BYTES {
-                page.body
-            } else {
-                self.picture(page.url.as_str()).await?
-            };
-            return Ok(Preview {
-                picture: Some(picture),
-                ..Preview::default()
-            });
-        }
-        if !is_page(&page.content_type) {
-            return Err(PreviewError::NothingToShow);
-        }
-        let info = read_page(&page.body, charset_of(&page.content_type));
-        // Relative to where the page finally was. A picture that fails costs only itself.
-        let picture = match page.url.join(&info.image) {
-            Ok(image) if !info.image.is_empty() => self.picture(image.as_str()).await.ok(),
-            _ => None,
-        };
-        if info.title.is_empty() && picture.is_none() {
-            return Err(PreviewError::NothingToShow);
-        }
-        Ok(Preview {
-            title: cut(&info.title, oc_proto::MAX_LINK_TITLE_CHARS),
-            description: cut(&info.description, oc_proto::MAX_LINK_DESCRIPTION_CHARS),
-            picture,
-        })
-    }
-
-    async fn picture(&self, link: &str) -> Result<Vec<u8>, PreviewError> {
-        let fetched = tokio::time::timeout(
-            PICTURE_TIMEOUT,
-            // A GIF first: sites offering a choice would rather send what does not move.
-            self.fetch(
-                parse(link)?,
-                "image/gif,image/*;q=0.8",
-                MAX_PICTURE_BYTES + 1,
-            ),
-        )
-        .await
-        .map_err(|e| PreviewError::Unreachable(io::Error::new(io::ErrorKind::TimedOut, e)))??;
-        if !is_picture(&fetched.content_type) || fetched.body.len() > MAX_PICTURE_BYTES {
-            return Err(PreviewError::NothingToShow);
-        }
-        Ok(fetched.body)
-    }
-
-    /// `GET`, following redirects, each checked like the first.
-    async fn fetch(
-        &self,
-        mut url: Url,
-        accept: &str,
-        limit: usize,
-    ) -> Result<Fetched, PreviewError> {
-        for _ in 0..=MAX_REDIRECTS {
-            let response = self.get(&url, accept).await?;
-            let status = response.status();
-            if status.is_redirection() {
-                let location = response
-                    .headers()
-                    .get(LOCATION)
-                    .and_then(|value| value.to_str().ok())
-                    .ok_or(PreviewError::Redirects)?;
-                let next = url.join(location).map_err(|_| PreviewError::Redirects)?;
-                url = parse(next.as_str())?;
-                continue;
-            }
-            if !status.is_success() {
-                return Err(io::Error::other(format!("HTTP {status}")).into());
-            }
-            // Asked for none; a server that compresses anyway cannot be read.
-            if response
-                .headers()
-                .get(hyper::header::CONTENT_ENCODING)
-                .is_some_and(|e| e != "identity")
-            {
-                return Err(PreviewError::NothingToShow);
-            }
-            let content_type = response
-                .headers()
-                .get(CONTENT_TYPE)
-                .and_then(|value| value.to_str().ok())
-                .unwrap_or("")
-                .to_owned();
-            let body = read_up_to(response.into_body(), limit).await?;
-            return Ok(Fetched {
-                url,
-                content_type,
-                body,
-            });
-        }
-        Err(PreviewError::Redirects)
-    }
-
-    /// One request over a fresh connection to a public address of `url`'s host.
-    async fn get(&self, url: &Url, accept: &str) -> Result<Response<Incoming>, PreviewError> {
-        let host = url.host_str().ok_or(PreviewError::BadUrl)?;
-        let port = url.port_or_known_default().ok_or(PreviewError::BadUrl)?;
-        let tcp = self.connect(host, port).await?;
-        let authority = url
-            .port()
-            .map_or_else(|| host.to_owned(), |port| format!("{host}:{port}"));
-        let path = &url[url::Position::BeforePath..url::Position::AfterQuery];
-        let request = Request::builder()
-            .uri(path)
-            .header(HOST, authority)
-            .header(USER_AGENT, AGENT)
-            .header(ACCEPT, accept)
-            .header(ACCEPT_LANGUAGE, "ru,en;q=0.8")
-            .header(ACCEPT_ENCODING, "identity")
-            .body(Empty::<Bytes>::new())
-            .map_err(|e| io::Error::other(e.to_string()))?;
-        if url.scheme() == "https" {
-            let name = self
-                .trust
-                .server_name(host)
-                .map_err(|_| PreviewError::BadUrl)?;
-            let tls = TlsConnector::from(self.trust.client_config())
-                .connect(name, tcp)
-                .await?;
-            exchange(tls, request).await
+    if is_picture(&page.content_type) {
+        // Cut at the page's limit, it is fetched again in full.
+        let picture = if page.body.len() < MAX_PAGE_BYTES {
+            page.body
         } else {
-            exchange(tcp, request).await
-        }
+            picture(web, page.url.as_str()).await?
+        };
+        return Ok(Preview {
+            picture: Some(picture),
+            ..Preview::default()
+        });
     }
-
-    /// Resolves first and connects to the very addresses checked, so a name cannot change its
-    /// answer in between. One private address among public ones refuses the name.
-    async fn connect(&self, host: &str, port: u16) -> Result<TcpStream, PreviewError> {
-        let host = host.trim_start_matches('[').trim_end_matches(']');
-        let addresses: Vec<SocketAddr> = tokio::net::lookup_host((host, port)).await?.collect();
-        if addresses.is_empty() || !addresses.iter().all(|a| (self.allowed)(a.ip())) {
-            return Err(PreviewError::NotPublic);
-        }
-        let mut last = io::Error::from(io::ErrorKind::NotConnected);
-        for address in addresses {
-            match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(address)).await {
-                Ok(Ok(tcp)) => return Ok(tcp),
-                Ok(Err(e)) => last = e,
-                Err(e) => last = io::Error::new(io::ErrorKind::TimedOut, e),
-            }
-        }
-        Err(last.into())
+    if !is_page(&page.content_type) {
+        return Err(PreviewError::NothingToShow);
     }
+    let info = read_page(&page.body, charset_of(&page.content_type));
+    // Relative to where the page finally was. A picture that fails costs only itself.
+    let picture = match page.url.join(&info.image) {
+        Ok(image) if !info.image.is_empty() => picture(web, image.as_str()).await.ok(),
+        _ => None,
+    };
+    if info.title.is_empty() && picture.is_none() {
+        return Err(PreviewError::NothingToShow);
+    }
+    Ok(Preview {
+        title: cut(&info.title, oc_proto::MAX_LINK_TITLE_CHARS),
+        description: cut(&info.description, oc_proto::MAX_LINK_DESCRIPTION_CHARS),
+        picture,
+    })
 }
 
-async fn exchange<S>(
-    stream: S,
-    request: Request<Empty<Bytes>>,
-) -> Result<Response<Incoming>, PreviewError>
-where
-    S: AsyncRead + AsyncWrite + Send + Unpin + 'static,
-{
-    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
-        .await
-        .map_err(io::Error::other)?;
-    // Drives the connection; ends when the response is read and the request dropped.
-    tokio::spawn(connection);
-    Ok(sender
-        .send_request(request)
-        .await
-        .map_err(io::Error::other)?)
+async fn picture(web: &Fetcher, link: &str) -> Result<Vec<u8>, PreviewError> {
+    let fetched = tokio::time::timeout(
+        PICTURE_TIMEOUT,
+        // A GIF first: sites offering a choice would rather send what does not move.
+        fetch(
+            web,
+            parse(link)?,
+            "image/gif,image/*;q=0.8",
+            MAX_PICTURE_BYTES + 1,
+        ),
+    )
+    .await
+    .map_err(|e| PreviewError::Unreachable(io::Error::new(io::ErrorKind::TimedOut, e)))??;
+    if !is_picture(&fetched.content_type) || fetched.body.len() > MAX_PICTURE_BYTES {
+        return Err(PreviewError::NothingToShow);
+    }
+    Ok(fetched.body)
 }
 
-/// The body up to `limit` bytes; the rest is not read.
-async fn read_up_to(mut body: Incoming, limit: usize) -> io::Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    while let Some(frame) = body.frame().await {
-        if let Ok(data) = frame.map_err(io::Error::other)?.into_data() {
-            bytes.extend_from_slice(&data);
-            if bytes.len() >= limit {
-                bytes.truncate(limit);
-                break;
-            }
-        }
+/// `GET` up to `limit` bytes of an answer that can be read.
+async fn fetch(
+    web: &Fetcher,
+    url: Url,
+    accept: &str,
+    limit: usize,
+) -> Result<Fetched, PreviewError> {
+    let answer = web.get(url, accept).await?;
+    if answer.encoded {
+        return Err(PreviewError::NothingToShow);
     }
-    Ok(bytes)
+    let (url, content_type) = (answer.url.clone(), answer.content_type.clone());
+    let body = answer.read_up_to(limit).await?;
+    Ok(Fetched {
+        url,
+        content_type,
+        body,
+    })
 }
 
 #[cfg(test)]
@@ -442,14 +303,13 @@ mod tests {
     fn fetcher() -> Fetcher {
         Fetcher {
             allowed: |ip| ip == IpAddr::from([127, 0, 0, 1]),
-            trust: Trust::of(None),
+            trust: oc_tls::Trust::of(None),
+            agent: AGENT,
         }
     }
 
     async fn at(port: u16, path: &str) -> Result<Preview, PreviewError> {
-        fetcher()
-            .preview(&format!("http://127.0.0.1:{port}{path}"))
-            .await
+        preview_with(&fetcher(), &format!("http://127.0.0.1:{port}{path}")).await
     }
 
     #[tokio::test]

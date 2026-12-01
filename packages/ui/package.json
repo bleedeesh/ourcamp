@@ -18,7 +18,9 @@
     "./useDragMove.tsx": "./src/useDragMove.tsx",
     "./context-menu.ts": "./src/context-menu.ts",
     "./Select.tsx": "./src/Select.tsx",
-    "./select.ts": "./src/select.ts"
+    "./select.ts": "./src/select.ts",
+    "./update.ts": "./src/update.ts",
+    "./UpdateBar.tsx": "./src/UpdateBar.tsx"
   },
   "peerDependencies": {
     "react": "^19.2.0",

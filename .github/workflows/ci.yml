@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Checks only read; actions are pinned to commits (ADR-0084).
+permissions:
+  contents: read
+
 # A newer push to the same branch makes the running check pointless.
 concurrency:
   group: ci-${{ github.ref }}
@@ -19,14 +23,14 @@ jobs:
     name: Rust core and camp server (fmt, clippy, tests)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo fmt --all --check
-      - run: cargo clippy -p oc-audio -p oc-invite -p oc-tls -p oc-proto -p oc-camp-client -p oc-link-preview -p oc-server --all-targets -- -D warnings
-      - run: cargo test -p oc-audio -p oc-invite -p oc-tls -p oc-proto -p oc-camp-client -p oc-link-preview -p oc-server
+      - run: cargo clippy -p oc-audio -p oc-invite -p oc-tls -p oc-proto -p oc-camp-client -p oc-web -p oc-link-preview -p oc-update -p oc-server --all-targets -- -D warnings
+      - run: cargo test -p oc-audio -p oc-invite -p oc-tls -p oc-proto -p oc-camp-client -p oc-web -p oc-link-preview -p oc-update -p oc-server
 
   managed-livekit:
     name: Camp's own LiveKit (${{ matrix.os }})
@@ -39,12 +43,12 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v5
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
       - run: node dev/fetch-livekit.ts
@@ -55,8 +59,8 @@ jobs:
     name: Miri (unsafe code in oc-audio)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@nightly
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: dtolnay/rust-toolchain@6a52aad76a94a5fbc50d567bb5be24419801c1fb # nightly
         with:
           components: miri
       # Quoted: an unquoted `: ` would start a YAML mapping.
@@ -75,21 +79,21 @@ jobs:
           - { arch: arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ matrix.target }}
       - run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
       - run: node dev/fetch-livekit.ts
       - run: node dev/pack-server.ts
       - run: sh dev/test-server-install.sh target/pack/ourcamp-server-*-linux-${{ matrix.arch }}.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ourcamp-server-linux-${{ matrix.arch }}
           path: target/pack/ourcamp-server-*.tar.gz*
@@ -99,11 +103,11 @@ jobs:
     name: Frontend (types, tests, build)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
           cache: pnpm
@@ -115,6 +119,7 @@ jobs:
       - run: pnpm --filter @ourcamp/server test
       - run: pnpm --filter @ourcamp/server exec vite build
       - run: pnpm --filter @ourcamp/ui test
+      - run: node --experimental-strip-types --test "dev/**/*.test.ts"
 
   desktop:
     name: Desktop apps — client and server window (${{ matrix.os }})
@@ -126,15 +131,15 @@ jobs:
     # The first build downloads the prebuilt libwebrtc; later runs hit the cache.
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - uses: pnpm/action-setup@v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
           cache: pnpm
@@ -154,7 +159,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       # The prebuilt libwebrtc for Linux ships Chromium's own libc++, whose headers need
       # clang >= 21; Ubuntu 24.04 has 18. webrtc-sys picks the compiler from CXX.
       - name: clang 21 (apt.llvm.org)
@@ -167,12 +172,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev \
             libasound2-dev libglib2.0-dev pkg-config build-essential clang-21
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: pnpm/action-setup@v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 22
           cache: pnpm

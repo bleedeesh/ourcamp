@@ -9,12 +9,14 @@ import { VolumeMenu } from "./VolumeMenu.tsx";
 import { useCamps, useCampsController } from "./camps-context.tsx";
 import { useVoice, useVoiceController } from "./voice-context.tsx";
 import { Icon } from "@ourcamp/ui/Icon.tsx";
+import { UpdateBar } from "@ourcamp/ui/UpdateBar.tsx";
 
 export function App() {
   const view = useCamps((s) => s.view);
   return (
     <div className="app">
       <TitleBar />
+      <UpdateBar kind="client" />
       <main className="app__body">
         {view === "empty" && <EmptyState />}
         {view === "join" && <JoinPanel />}

@@ -6,7 +6,9 @@ members = [
     "crates/oc-tls",
     "crates/oc-proto",
     "crates/oc-camp-client",
+    "crates/oc-web",
     "crates/oc-link-preview",
+    "crates/oc-update",
     "crates/oc-server",
     "apps/desktop/src-tauri",
     "apps/server/src-tauri",
@@ -22,7 +24,9 @@ default-members = [
     "crates/oc-tls",
     "crates/oc-proto",
     "crates/oc-camp-client",
+    "crates/oc-web",
     "crates/oc-link-preview",
+    "crates/oc-update",
     "crates/oc-server",
 ]
 

@@ -11,6 +11,7 @@ mod levels;
 mod open_link;
 mod participants;
 mod stream;
+mod updates;
 mod voice;
 mod windows;
 
@@ -184,6 +185,8 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::chat_window_open,
         commands::profile_avatar,
         commands::profile_set_avatar,
+        updates::update_status,
+        updates::update_install,
     ]
 }
 
@@ -243,6 +246,8 @@ pub fn run() {
                 forward_sound(app.handle().clone(), &engine);
                 levels::spawn(app.handle().clone(), engine);
             }
+            let updates = updates::start(app);
+            app.manage(updates);
             tray(app)?;
             Ok(())
         })
