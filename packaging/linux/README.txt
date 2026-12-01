@@ -7,8 +7,8 @@ OurCamp Server для Linux
 
 Установка (нужен systemd)
 -------------------------
-    tar xzf ourcamp-server-*-linux-*.tar.gz
-    cd ourcamp-server-*/
+    tar xzf OurCamp-Server-*-linux-*.tar.gz
+    cd OurCamp-Server-*/
     sudo ./install.sh --host ВАШ-ДОМЕН-ИЛИ-IP
 
 Ссылка для друзей:

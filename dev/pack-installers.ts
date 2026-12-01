@@ -11,6 +11,8 @@ import { execSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { releaseName } from "./sign-release.ts";
+
 const root = join(import.meta.dirname, "..");
 /** What Tauri wants in the name of a program it carries beside the app. */
 const TARGET = "x86_64-pc-windows-msvc";
@@ -38,15 +40,13 @@ function main(): void {
   mkdirSync(pack, { recursive: true });
   // A list from an earlier run must not go out beside these installers.
   rmSync(join(pack, "latest.json"), { force: true });
-  // Only this version's: older builds stay in the bundle folder.
-  for (const built of readdirSync(bundles).filter((name) => name.endsWith(`_${version}_x64-setup.exe`))) {
-    // GitHub turns spaces in a release's files into dots: no spaces, so the names stay ours.
-    const file = built.replaceAll(" ", "-");
+  // Only this version's, under the release's names (ADR-0085): older builds stay in the bundle folder.
+  for (const built of readdirSync(bundles)) {
+    const file = releaseName(built, version);
+    if (file === null) continue;
     const bytes = readFileSync(join(bundles, built));
     writeFileSync(join(pack, file), bytes);
-    const sha256 = createHash("sha256").update(bytes).digest("hex");
-    writeFileSync(join(pack, `${file}.sha256`), `${sha256}  ${file}\n`);
-    console.log(`${join(pack, file)}\n  ${sha256}`);
+    console.log(`${join(pack, file)}\n  sha256 ${createHash("sha256").update(bytes).digest("hex")}`);
   }
   console.log("latest.json is signed apart: node dev/sign-release.ts target/pack <version> (ADR-0084)");
 }

@@ -92,11 +92,11 @@ jobs:
           node-version: 22
       - run: node dev/fetch-livekit.ts
       - run: node dev/pack-server.ts
-      - run: sh dev/test-server-install.sh target/pack/ourcamp-server-*-linux-${{ matrix.arch }}.tar.gz
+      - run: sh dev/test-server-install.sh target/pack/OurCamp-Server-*-linux-${{ matrix.arch }}.tar.gz
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ourcamp-server-linux-${{ matrix.arch }}
-          path: target/pack/ourcamp-server-*.tar.gz*
+          path: target/pack/OurCamp-Server-*.tar.gz
           if-no-files-found: error
 
   frontend:
