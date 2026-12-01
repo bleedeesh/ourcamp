@@ -30,6 +30,14 @@ export interface Member {
   avatar: string | null;
 }
 
+/** How busy the camp is (ADR-0090). */
+export interface Load {
+  streams: number;
+  /** kbit/s to the members: what fills the owner's upload. Null until measured, and always with an outside LiveKit. */
+  sentKbps: number | null;
+  receivedKbps: number | null;
+}
+
 export interface ServerStatus {
   phase: Phase;
   campName: string;
@@ -45,6 +53,8 @@ export interface ServerStatus {
   /** Admins first, then moderators, then by name. */
   members: Member[];
   livekitPid: number | null;
+  /** Null until the camp runs. */
+  load: Load | null;
   /** «Адрес для друзей» (ADR-0037). */
   reach: Reach;
 }
@@ -60,6 +70,7 @@ export const STARTING: ServerStatus = {
   channels: [],
   members: [],
   livekitPid: null,
+  load: null,
   reach: NO_REACH,
 };
 
@@ -87,6 +98,24 @@ export function crowd(members: readonly Member[]): string {
 export function voice(status: ServerStatus): string {
   if (status.phase.kind !== "running") return "Голос: —";
   return status.livekitPid === null ? "Голос: перезапускается…" : `Голос: работает (LiveKit, pid ${status.livekitPid})`;
+}
+
+/** "640 кбит/с", "1,2 Мбит/с". */
+export function rate(kbps: number): string {
+  if (kbps < 1000) return `${kbps} кбит/с`;
+  return `${(kbps / 1000).toFixed(1).replace(".", ",")} Мбит/с`;
+}
+
+/** The load line under the headline (ADR-0090), or null when there is nothing to say. */
+export function loadLine(load: Load | null): string | null {
+  if (load === null) return null;
+  const parts: string[] = [];
+  if (load.sentKbps !== null) {
+    parts.push(`Отдаёт ${rate(load.sentKbps)}`);
+    if (load.receivedKbps !== null) parts.push(`принимает ${rate(load.receivedKbps)}`);
+  }
+  if (load.streams > 0) parts.push(`${load.streams} ${plural(load.streams, "стрим", "стрима", "стримов")}`);
+  return parts.length === 0 ? null : parts.join(" · ");
 }
 
 /** Russian plural: 1 человек, 2 человека, 5 человек. */

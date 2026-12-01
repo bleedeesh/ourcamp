@@ -14,6 +14,9 @@
 #[cfg(windows)]
 mod job;
 mod process;
+mod traffic;
+
+pub use traffic::Traffic;
 
 use std::fmt::Write as _;
 use std::io;
@@ -142,7 +145,12 @@ fn hex(bytes: &[u8]) -> String {
 
 /// LiveKit's config (YAML), built here rather than with a YAML library: every value is
 /// a number or an IP address, nothing needs quoting.
-fn config_body(signal_port: u16, managed: &ManagedLiveKit, node_ip: Option<Ipv4Addr>) -> String {
+fn config_body(
+    signal_port: u16,
+    metrics_port: u16,
+    managed: &ManagedLiveKit,
+    node_ip: Option<Ipv4Addr>,
+) -> String {
     let mut yaml = format!(
         "port: {signal_port}\n\
          bind_addresses: [127.0.0.1]\n\
@@ -155,6 +163,8 @@ fn config_body(signal_port: u16, managed: &ManagedLiveKit, node_ip: Option<Ipv4A
     if let Some(ip) = node_ip {
         let _ = writeln!(yaml, "  node_ip: {ip}");
     }
+    // Byte counters for the server window (ADR-0090); `bind_addresses` keeps them on loopback.
+    let _ = writeln!(yaml, "prometheus:\n  port: {metrics_port}");
     yaml.push_str("logging:\n  level: info\n");
     yaml
 }
@@ -188,6 +198,7 @@ fn free_loopback_port() -> io::Result<u16> {
 pub struct Supervisor {
     stop: watch::Sender<bool>,
     pid: watch::Receiver<Option<u32>>,
+    traffic: watch::Receiver<Option<Traffic>>,
     task: JoinHandle<()>,
 }
 
@@ -205,9 +216,16 @@ impl Supervisor {
             .map_err(|e| format!("LiveKit keys: {e}"))?;
         let signal_port =
             free_loopback_port().map_err(|e| format!("no free loopback port: {e}"))?;
+        let metrics_port =
+            free_loopback_port().map_err(|e| format!("no free loopback port: {e}"))?;
         let launch = Arc::new(Launch {
             binary: managed.binary.clone(),
-            config: config_body(signal_port, managed, node_ip(public_host).await),
+            config: config_body(
+                signal_port,
+                metrics_port,
+                managed,
+                node_ip(public_host).await,
+            ),
             keys: format!("{}: {}", keys.api_key, keys.api_secret),
             signal_port,
             media_ports: (managed.rtc_tcp_port, managed.rtc_udp_port),
@@ -226,13 +244,23 @@ impl Supervisor {
 
         let (stop, stop_rx) = watch::channel(false);
         let (pid_tx, pid) = watch::channel(Some(first.pid()));
+        let (traffic_tx, traffic) = watch::channel(None);
+        tokio::spawn(traffic::follow(metrics_port, stop_rx.clone(), traffic_tx));
         let task = tokio::spawn(supervise(launch, first, stop_rx, pid_tx));
         let livekit = LiveKit {
             url: format!("ws://127.0.0.1:{signal_port}"),
             api_key: keys.api_key,
             api_secret: keys.api_secret,
         };
-        Ok((Self { stop, pid, task }, livekit))
+        Ok((
+            Self {
+                stop,
+                pid,
+                traffic,
+                task,
+            },
+            livekit,
+        ))
     }
 
     /// The running LiveKit's process id; `None` while it is being restarted.
@@ -245,6 +273,12 @@ impl Supervisor {
     #[must_use]
     pub fn pid_changes(&self) -> watch::Receiver<Option<u32>> {
         self.pid.clone()
+    }
+
+    /// What LiveKit sends and receives, every 2 s; `None` until known (ADR-0090).
+    #[must_use]
+    pub fn traffic(&self) -> watch::Receiver<Option<Traffic>> {
+        self.traffic.clone()
     }
 
     /// Stops LiveKit and waits until it is gone.
@@ -358,15 +392,16 @@ mod tests {
     #[test]
     fn config_keeps_signalling_on_loopback_and_media_on_fixed_ports() {
         let managed = ManagedLiveKit::new(PathBuf::from("livekit-server"));
-        let yaml = config_body(50123, &managed, Some(Ipv4Addr::new(192, 168, 1, 2)));
+        let yaml = config_body(50123, 50124, &managed, Some(Ipv4Addr::new(192, 168, 1, 2)));
         assert_eq!(
             yaml,
             "port: 50123\nbind_addresses: [127.0.0.1]\n\
              rtc:\n  tcp_port: 7881\n  udp_port: 7882\n  use_external_ip: false\n  \
              congestion_control:\n    allow_pause: true\n  node_ip: 192.168.1.2\n\
+             prometheus:\n  port: 50124\n\
              logging:\n  level: info\n"
         );
-        let unknown = config_body(1, &managed, None);
+        let unknown = config_body(1, 2, &managed, None);
         assert!(
             !unknown.contains("node_ip"),
             "nothing known is left to LiveKit"

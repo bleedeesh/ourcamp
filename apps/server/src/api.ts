@@ -219,6 +219,7 @@ export class DemoServerApi implements ServerApi {
       { userId: "u3", name: "Артём", role: "member", campfire: null, campfireId: null, micMuted: false, silenced: true, avatar: null },
     ],
     livekitPid: 18244,
+    load: { streams: 1, sentKbps: 1240, receivedKbps: 310 },
     reach: {
       choice: { kind: "auto" },
       options: [LAN, RADMIN],

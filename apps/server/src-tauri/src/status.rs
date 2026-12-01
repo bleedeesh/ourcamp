@@ -2,6 +2,7 @@
 //! and sent as `server://status`. A missed event loses nothing — the next one is whole.
 
 use oc_proto::{CampState, Channel, Role};
+use oc_server::Traffic;
 use serde::Serialize;
 
 use crate::address::Reach;
@@ -36,6 +37,34 @@ pub struct Member {
     pub avatar: Option<String>,
 }
 
+/// How busy the camp is (ADR-0090): streams going on and what its LiveKit sends and receives.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Load {
+    pub streams: u32,
+    /// kbit/s to the members: what fills the owner's upload. `None` until measured, and always
+    /// with a LiveKit not of the camp's own (`external`).
+    pub sent_kbps: Option<u32>,
+    pub received_kbps: Option<u32>,
+}
+
+impl Load {
+    fn of(state: &CampState, traffic: Option<Traffic>) -> Self {
+        let streams = state
+            .presence
+            .iter()
+            .flat_map(|channel| &channel.members)
+            .filter(|m| m.streaming)
+            .count();
+        let kbps = |bps: u64| u32::try_from(bps.div_ceil(1000)).unwrap_or(u32::MAX);
+        Self {
+            streams: u32::try_from(streams).unwrap_or(u32::MAX),
+            sent_kbps: traffic.map(|t| kbps(t.sent_bps)),
+            received_kbps: traffic.map(|t| kbps(t.received_bps)),
+        }
+    }
+}
+
 /// The whole window, as data.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +85,8 @@ pub struct ServerStatus {
     pub members: Vec<Member>,
     /// The camp's own LiveKit; `None` while it restarts.
     pub livekit_pid: Option<u32>,
+    /// `None` until the camp runs.
+    pub load: Option<Load>,
     /// «Адрес для друзей» (ADR-0037): the choice, what is detected, a note. Filled by the
     /// window's host on every publish, whatever the phase.
     pub reach: Reach,
@@ -74,6 +105,7 @@ impl ServerStatus {
             open: false,
             members: Vec::new(),
             livekit_pid: None,
+            load: None,
             reach: Reach::default(),
         }
     }
@@ -109,7 +141,12 @@ impl Base {
 }
 
 /// The running camp's snapshot.
-pub fn snapshot(base: &Base, state: &CampState, livekit_pid: Option<u32>) -> ServerStatus {
+pub fn snapshot(
+    base: &Base,
+    state: &CampState,
+    livekit_pid: Option<u32>,
+    traffic: Option<Traffic>,
+) -> ServerStatus {
     let seat = |user_id: &str| {
         state.presence.iter().find_map(|channel| {
             let present = channel.members.iter().find(|m| m.user_id == user_id)?;
@@ -154,6 +191,7 @@ pub fn snapshot(base: &Base, state: &CampState, livekit_pid: Option<u32>) -> Ser
         open: state.open,
         members,
         livekit_pid,
+        load: Some(Load::of(state, traffic)),
         reach: Reach::default(),
     }
 }
@@ -201,13 +239,22 @@ mod tests {
             ],
             ..CampState::default()
         };
-        let status = snapshot(&base(), &state, Some(42));
+        let status = snapshot(&base(), &state, Some(42), None);
         assert_eq!(status.phase, Phase::Running);
         assert_eq!(status.camp_name, "Мой сервер");
         assert_eq!(status.channels.len(), 2);
         assert_eq!(status.join_link.as_deref(), Some("ourcamp://join"));
         assert_eq!(status.members, []);
         assert_eq!(status.livekit_pid, Some(42));
+        assert_eq!(
+            status.load,
+            Some(Load {
+                streams: 0,
+                sent_kbps: None,
+                received_kbps: None
+            }),
+            "not measured yet"
+        );
     }
 
     #[test]
@@ -235,7 +282,7 @@ mod tests {
             open: false,
             chats: std::collections::BTreeMap::new(),
         };
-        let status = snapshot(&base(), &state, None);
+        let status = snapshot(&base(), &state, None, None);
         let names: Vec<_> = status.members.iter().map(|m| m.name.as_str()).collect();
         assert_eq!(
             names,
@@ -247,5 +294,39 @@ mod tests {
         assert_eq!(lena.campfire_id.as_deref(), Some("c1"));
         assert!(lena.mic_muted);
         assert_eq!(status.members[2].campfire, None, "not in voice");
+    }
+
+    #[test]
+    fn the_load_counts_streams_and_rounds_traffic_up_to_kbit() {
+        let present = |id: &str, streaming| PresentMember {
+            user_id: id.into(),
+            mic_muted: false,
+            streaming,
+        };
+        let state = CampState {
+            presence: vec![
+                ChannelPresence {
+                    channel_id: "c0".into(),
+                    members: vec![present("u1", true), present("u2", false)],
+                },
+                ChannelPresence {
+                    channel_id: "c1".into(),
+                    members: vec![present("u3", true)],
+                },
+            ],
+            ..CampState::default()
+        };
+        let traffic = Traffic {
+            sent_bps: 1_234_001,
+            received_bps: 999,
+        };
+        assert_eq!(
+            snapshot(&base(), &state, None, Some(traffic)).load,
+            Some(Load {
+                streams: 2,
+                sent_kbps: Some(1235),
+                received_kbps: Some(1)
+            })
+        );
     }
 }
