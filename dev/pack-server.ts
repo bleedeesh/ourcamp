@@ -1,6 +1,6 @@
 // Builds the Linux server archive (ADR-0043): a static oc-server (musl), the pinned
-// livekit-server, the systemd unit and install.sh — `ourcamp-server-<ver>-linux-<arch>.tar.gz`
-// with its SHA-256 beside it, in target/pack/.
+// livekit-server, the systemd unit and install.sh — `OurCamp-Server-<ver>-linux-<arch>.tar.gz`
+// in target/pack/ (ADR-0085). Its SHA-256 is printed; GitHub shows it beside a release's file.
 //
 // Run on Linux, after `pnpm livekit:fetch`: `pnpm server:pack`. Needs `musl-tools`
 // (musl-gcc: ring and SQLite are C) and `rustup target add <arch>-unknown-linux-musl`.
@@ -8,7 +8,7 @@
 
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 const root = join(import.meta.dirname, "..");
@@ -51,7 +51,7 @@ function main(): void {
     env: { ...process.env, [cc]: process.env[cc] ?? "musl-gcc" },
   });
 
-  const name = `ourcamp-server-${version()}-linux-${chosen.arch}`;
+  const name = `OurCamp-Server-${version()}-linux-${chosen.arch}`;
   const pack = join(root, "target", "pack");
   const stage = join(pack, name);
   rmSync(stage, { recursive: true, force: true });
@@ -71,7 +71,6 @@ function main(): void {
     stdio: "inherit",
   });
   const sha256 = createHash("sha256").update(readFileSync(archive)).digest("hex");
-  writeFileSync(`${archive}.sha256`, `${sha256}  ${name}.tar.gz\n`);
   console.log(`${archive}\nsha256 ${sha256}`);
 }
 

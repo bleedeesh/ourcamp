@@ -356,7 +356,7 @@ cargo test -p ourcamp-desktop --lib the_real_screen -- --ignored --nocapture
 ## Сервер для Linux (ADR-0043)
 
 `pnpm server:pack` на Linux (после `pnpm livekit:fetch`; нужны `musl-tools` и
-`rustup target add x86_64-unknown-linux-musl`) → `target/pack/ourcamp-server-<версия>-linux-x64.tar.gz`.
+`rustup target add x86_64-unknown-linux-musl`) → `target/pack/OurCamp-Server-<версия>-linux-x64.tar.gz`.
 Обычно его собирает CI (задача `server-linux`, артефакты x64 и arm64). Как ставить —
 `packaging/linux/README.txt` (он же в архиве).
 
@@ -401,7 +401,7 @@ pnpm server kick Боб
 | `pnpm test` | тесты фронтенда и `dev/` (`node --test`) и Rust (`cargo test`) |
 | `pnpm typecheck` | проверка типов TypeScript |
 | `pnpm lint:rust` | clippy (pedantic, warnings = errors) + rustfmt |
-| `pnpm installers` | установщики Windows и их `.sha256` в `target/pack`; `latest.json` подписывается отдельно (ADR-0084) |
+| `pnpm installers` | установщики Windows в `target/pack` (`OurCamp-<версия>-windows-x64.exe`, `OurCamp-Server-…`, ADR-0085); `latest.json` подписывается отдельно (ADR-0084) |
 | `OC_UPDATE_KEY=<ключ> node dev/sign-release.ts target/pack 0.2.0` | подписать `latest.json` вне CI — запасной путь, ключ со съёмного носителя (ADR-0084) |
 | `pnpm update-key <путь вне проекта>` | один раз: ключ подписи обновлений, открытая часть — в `crates/oc-update/update-key.pub` |
 | `pnpm release:version set 0.2.0` | версия выпуска во всех семи файлах; `check v0.2.0` — сверка (CI, ADR-0083) |
