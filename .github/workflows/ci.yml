@@ -180,7 +180,8 @@ jobs:
       # same step as the tests: the runner ends what a step started when the step ends.
       # Voice too, as on Linux: the app's people are on Windows (ADR-0094).
       # One at a time: every camp's first channel is the same room (ADR-0053). Left out:
-      # the tests of a real screen, window and sound device — a runner has none to show.
+      # the tests of a real screen, window and sound device — a runner has none to show —
+      # and the one that takes the process's stderr for the log file (ADR-0097).
       - name: Voice and stream tests against LiveKit
         if: runner.os == 'Windows'
         run: |
@@ -196,7 +197,10 @@ jobs:
           cargo test -p ourcamp-desktop --lib -- --ignored --test-threads=1 `
             --skip a_real_window_is_captured_resized_and_lost `
             --skip the_real_screen_reaches_a_viewer_at_speed `
-            --skip loopback_hears_the_chosen_process_and_leaves_out_the_other
+            --skip loopback_hears_the_chosen_process_and_leaves_out_the_other `
+            --skip real_screens_give_frames_with_their_times `
+            --skip every_listed_screen_has_its_monitor `
+            --skip stderr_goes_to_the_file
           $tests = $LASTEXITCODE
           Stop-Process -Id $livekit.Id
           exit $tests

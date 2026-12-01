@@ -1,5 +1,6 @@
-//! Screen streams (M6, ADR-0049). On Windows, capture (a window directly, ADR-0060; a screen
-//! through the SDK) → H.264 through Media Foundation → the SDK's pre-encoded path, straight to
+//! Screen streams (M6, ADR-0049). On Windows, capture (a window or a screen directly through
+//! Windows.Graphics.Capture, ADR-0060, 0097; the SDK where that fails), paced by the frames'
+//! own times (ADR-0097) → H.264 through Media Foundation → the SDK's pre-encoded path, straight to
 //! each viewer over a connection of its own; the voice room carries the setting up, the sound
 //! and the light layer for whoever no connection reaches (ADR-0081). Other systems come with
 //! step 6.
@@ -12,6 +13,8 @@ mod direct;
 mod h264;
 #[cfg(windows)]
 mod mf;
+#[cfg(windows)]
+mod pace;
 #[cfg(windows)]
 mod pipeline;
 

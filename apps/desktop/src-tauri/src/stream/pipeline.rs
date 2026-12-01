@@ -38,8 +38,9 @@ use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindow
 
 use super::direct::send::{broadcast, Layers, Steering};
 use super::mf::{EncoderChoice, EncoderSettings, H264Encoder};
+use super::pace::Pace;
 use super::sound::{Com, StreamSound};
-use super::wgc::{Picture, WindowCapture};
+use super::wgc::{screen_monitor, Picture, Target, WindowCapture};
 use super::{
     bitrate, bitrate_override, light_bitrate, light_quality, SourceKind, StreamQuality,
     StreamSource, ASK_LIGHT, FULL_TRACK, LIGHT_TRACK, STREAM_SOURCE,
@@ -54,6 +55,8 @@ const MIN_BITRATE: u32 = 300_000;
 const LIGHT_IDLE: Duration = Duration::from_secs(10);
 /// From a layer's first frame to when the connection has noticed it.
 const VIDEO_SETTLES: Duration = Duration::from_millis(200);
+/// How often the stream says in the log how its frames went (ADR-0097).
+const REPORT_EVERY: Duration = Duration::from_secs(10);
 
 /// The ceiling the stream keeps to: the table's, or the one set to try by eye (ADR-0080).
 fn ceiling(quality: StreamQuality, height: u32) -> u32 {
@@ -92,11 +95,30 @@ fn fit(width: u32, height: u32, quality: StreamQuality) -> (u32, u32) {
     )
 }
 
+/// A frame at the chosen size, and when its source made it.
+struct Captured {
+    picture: I420Buffer,
+    at: Instant,
+    /// Frames the source made since the one before this that never came this far: the
+    /// capture or the encoder was busy.
+    missed: u32,
+}
+
+impl Captured {
+    /// A frame made just now.
+    fn now(picture: I420Buffer) -> Self {
+        Self {
+            picture,
+            at: Instant::now(),
+            missed: 0,
+        }
+    }
+}
+
 /// Where frames come from: the screen, or a test's generator.
 trait Frames {
-    /// The newest frame at the chosen size, waiting for one at most `wait`; `None` when
-    /// none came.
-    fn next(&mut self, wait: Duration) -> Option<I420Buffer>;
+    /// The newest frame, waiting for one at most `wait`; `None` when none came.
+    fn next(&mut self, wait: Duration) -> Option<Captured>;
     /// The source will never give another frame: its window was closed.
     fn gone(&self) -> bool {
         false
@@ -150,7 +172,7 @@ fn picture_to_i420(picture: &Picture<'_>, quality: StreamQuality) -> Option<I420
 /// frame's time, more when a game keeps the video card busy, and the encoder must not wait
 /// through that (ADR-0058).
 struct Desktop {
-    frames: mpsc::Receiver<I420Buffer>,
+    frames: mpsc::Receiver<Captured>,
     gone: Arc<AtomicBool>,
     /// The captured window, when it is one: a source's id on Windows is its handle.
     window: Option<HWND>,
@@ -199,30 +221,43 @@ fn capture_thread(
     kind: SourceKind,
     id: u64,
     quality: StreamQuality,
-    sender: mpsc::Sender<I420Buffer>,
+    sender: mpsc::Sender<Captured>,
     gone: Arc<AtomicBool>,
     stop: &AtomicBool,
     opened: &mpsc::Sender<Result<(), String>>,
 ) {
     let tick = Duration::from_secs_f64(1.0 / f64::from(quality.fps));
-    if kind == SourceKind::Window {
-        match Com::init().and_then(|com| Ok((com, WindowCapture::open(HWND(id as *mut _), tick)?)))
-        {
-            Ok((_com, mut capture)) => {
-                let _ = opened.send(Ok(()));
-                let result = capture.run(stop, |picture| {
-                    if let Some(buffer) = picture_to_i420(picture, quality) {
-                        let _ = sender.send(buffer);
-                    }
-                });
-                if let Err(e) = result {
-                    eprintln!("[oc-stream] capture: {e}");
-                    gone.store(true, Ordering::Relaxed);
+    let target = match kind {
+        SourceKind::Window => Some(Target::Window(HWND(id as *mut _))),
+        SourceKind::Screen => screen_monitor(id).map(Target::Screen),
+    };
+    let direct = target
+        .ok_or_else(|| "no such screen".to_owned())
+        .and_then(|target| {
+            Com::init()
+                .and_then(|com| Ok((com, WindowCapture::open(target, tick)?)))
+                .map_err(|e| e.to_string())
+        });
+    match direct {
+        Ok((_com, mut capture)) => {
+            eprintln!("[oc-stream] capture: {kind:?}, directly");
+            let _ = opened.send(Ok(()));
+            let result = capture.run(stop, |picture, at, missed| {
+                if let Some(picture) = picture_to_i420(picture, quality) {
+                    let _ = sender.send(Captured {
+                        picture,
+                        at,
+                        missed,
+                    });
                 }
-                return;
+            });
+            if let Err(e) = result {
+                eprintln!("[oc-stream] capture: {e}");
+                gone.store(true, Ordering::Relaxed);
             }
-            Err(e) => eprintln!("[oc-stream] direct capture: {e}; through the SDK"),
+            return;
         }
+        Err(e) => eprintln!("[oc-stream] capture: {kind:?} directly: {e}; through the SDK"),
     }
     let Some(mut capturer) = capturer(kind) else {
         let _ = opened.send(Err("Захват экрана на этом компьютере недоступен".to_owned()));
@@ -236,10 +271,11 @@ fn capture_thread(
         let _ = opened.send(Err("Этого экрана или окна больше нет".to_owned()));
         return;
     };
+    // The SDK's frames are as old as the call that asks for them: this pace is the source's.
     capturer.start_capture(Some(source), move |result| match result {
         Ok(frame) => {
-            if let Some(buffer) = to_i420(&frame, quality) {
-                let _ = sender.send(buffer);
+            if let Some(picture) = to_i420(&frame, quality) {
+                let _ = sender.send(Captured::now(picture));
             }
         }
         // A failed frame is skipped: the next call asks again, and the stream stops by
@@ -263,9 +299,13 @@ fn capture_thread(
 
 impl Frames for Desktop {
     /// Only the newest: frames that came while the encoder was busy are already old.
-    fn next(&mut self, wait: Duration) -> Option<I420Buffer> {
-        let first = self.frames.recv_timeout(wait).ok()?;
-        Some(self.frames.try_iter().last().unwrap_or(first))
+    fn next(&mut self, wait: Duration) -> Option<Captured> {
+        let mut newest = self.frames.recv_timeout(wait).ok()?;
+        for frame in self.frames.try_iter() {
+            let missed = newest.missed + 1 + frame.missed;
+            newest = Captured { missed, ..frame };
+        }
+        Some(newest)
     }
 
     /// The capturer's word, and the window's own: on a closed window the capturer may only
@@ -656,6 +696,32 @@ enum Rate<'a> {
     Steered(&'a AtomicU32),
 }
 
+/// The times a layer's frames carry: from the moment each was captured, the viewer's player
+/// shows them by these (ADR-0097). Always forward: a repeated frame stamped when it was sent
+/// may come just before a new one captured a moment earlier.
+struct Stamps {
+    started: Instant,
+    last: Option<i64>,
+}
+
+impl Stamps {
+    fn new(started: Instant) -> Self {
+        Self {
+            started,
+            last: None,
+        }
+    }
+
+    /// Microseconds from the stream's start to `at`, past the last one given.
+    fn of(&mut self, at: Instant) -> i64 {
+        let micros = i64::try_from(at.saturating_duration_since(self.started).as_micros())
+            .unwrap_or(i64::MAX);
+        let stamp = self.last.map_or(micros, |last| micros.max(last + 1));
+        self.last = Some(stamp);
+        stamp
+    }
+}
+
 /// The encoder and what it feeds. Remade when a window changes size.
 struct Encoding {
     encoder: H264Encoder,
@@ -715,13 +781,13 @@ impl Encoding {
         );
     }
 
-    /// One picture encoded and on its way. `key` is the wish for a key frame, until met;
-    /// `force_key` is a viewer's who has just come to this layer.
+    /// One picture encoded and on its way, with its time. `key` is the wish for a key frame,
+    /// until met; `force_key` is a viewer's who has just come to this layer.
     fn send(
         &mut self,
         frame: &I420Buffer,
+        timestamp: i64,
         source: &NativeVideoSource,
-        started: Instant,
         key: &mut bool,
         rate: &Rate<'_>,
         force_key: &AtomicBool,
@@ -742,7 +808,6 @@ impl Encoding {
             }
         }
         self.fill(frame);
-        let timestamp = started.elapsed().as_micros() as i64;
         let encoded = self.encoder.encode(&self.nv12, timestamp, *key)?;
         *key = false;
         for unit in encoded {
@@ -769,7 +834,7 @@ impl Encoding {
 /// The light layer's thread: encodes what it is given, and lets the encoder go when nothing
 /// has come for a while. Ends when the sender does.
 fn light_thread(
-    pictures: &mpsc::Receiver<I420Buffer>,
+    pictures: &mpsc::Receiver<(I420Buffer, Instant)>,
     source: &NativeVideoSource,
     quality: StreamQuality,
     choice: EncoderChoice,
@@ -780,10 +845,11 @@ fn light_thread(
     let light = light_quality(quality);
     let mut encoding: Option<Encoding> = None;
     let mut key = true;
+    let mut stamps = Stamps::new(started);
     // Long quiet makes `WebRTC` stop the video, and the next frame is a start again.
     let mut quiet = true;
     loop {
-        let frame = match pictures.recv_timeout(LIGHT_IDLE) {
+        let (frame, at) = match pictures.recv_timeout(LIGHT_IDLE) {
             Ok(frame) => frame,
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 encoding = None;
@@ -804,8 +870,8 @@ fn light_thread(
         let sent = current.and_then(|mut current| {
             current.send(
                 &frame,
+                stamps.of(at),
                 source,
-                started,
                 &mut key,
                 &Rate::Asked,
                 &steering.light_key,
@@ -828,29 +894,24 @@ fn light_thread(
     }
 }
 
-/// Hands pictures over to the light layer's thread, when someone wants them.
+/// Hands pictures over to the light layer's thread, when someone wants them, at its own pace.
 struct LightFeed<'a> {
     wanted: &'a LightWanted,
-    pictures: mpsc::SyncSender<I420Buffer>,
+    pictures: mpsc::SyncSender<(I420Buffer, Instant)>,
     quality: StreamQuality,
-    /// Every how many of the full layer's frames goes one.
-    every: u32,
-    count: u32,
+    pace: Pace,
 }
 
 impl LightFeed<'_> {
-    fn offer(&mut self, frame: &mut I420Buffer) {
-        if !self.wanted.any() {
+    fn offer(&mut self, frame: &mut I420Buffer, at: Instant) {
+        if !self.wanted.any() || !self.pace.offer(at) {
             return;
         }
-        self.count = (self.count + 1) % self.every;
-        if self.count == 0 {
-            let (width, height) = fit(frame.width(), frame.height(), self.quality);
-            // Busy means behind: this picture is simply not needed.
-            let _ = self
-                .pictures
-                .try_send(frame.scale(width.cast_signed(), height.cast_signed()));
-        }
+        let (width, height) = fit(frame.width(), frame.height(), self.quality);
+        // Busy means behind: this picture is simply not needed.
+        let _ = self
+            .pictures
+            .try_send((frame.scale(width.cast_signed(), height.cast_signed()), at));
     }
 }
 
@@ -888,7 +949,7 @@ fn stream_thread(
         }
         std::thread::sleep(tick);
     };
-    let (width, height) = (first.width(), first.height());
+    let (width, height) = (first.picture.width(), first.picture.height());
     let encoding = match Encoding::new(width, height, quality.fps, ceiling(quality, height), choice)
     {
         Ok(encoding) => encoding,
@@ -944,8 +1005,7 @@ fn stream_thread(
         wanted,
         pictures,
         quality: light,
-        every: (quality.fps / light.fps).max(1),
-        count: 0,
+        pace: Pace::new(light.fps),
     };
     pump(
         frames.as_mut(),
@@ -968,11 +1028,57 @@ fn stream_thread(
     }
 }
 
-/// Sends frames until told to stop, at the chosen pace.
+/// How the frames went, for the log every [`REPORT_EVERY`] (ADR-0097): a stream that jerks
+/// says here whether its source gave too few frames, the capture lost some, or the pace did.
+#[derive(Default)]
+struct Report {
+    /// Frames the source made.
+    made: u32,
+    /// Of them, those the capture or the encoder was too busy for.
+    missed: u32,
+    /// Of them, those the pace thinned out: a source faster than the stream.
+    thinned: u32,
+    /// Frames sent, the repeats among them.
+    sent: u32,
+    repeated: u32,
+    /// Between two frames sent that the source made: the longest wait, and how many waits
+    /// were longer than one and a half of the stream's intervals.
+    longest: Duration,
+    long: u32,
+}
+
+impl Report {
+    fn note_gap(&mut self, gap: Duration, interval: Duration) {
+        self.longest = self.longest.max(gap);
+        if gap > interval * 3 / 2 {
+            self.long += 1;
+        }
+    }
+
+    fn say(&self, over: Duration) {
+        eprintln!(
+            "[oc-stream] {} s: {} frames from the source ({} missed by the capture, {} thinned \
+             out), {} sent ({} repeats); longest wait {} ms, {} waits over 1.5 frames",
+            over.as_secs(),
+            self.made,
+            self.missed,
+            self.thinned,
+            self.sent,
+            self.repeated,
+            self.longest.as_millis(),
+            self.long,
+        );
+    }
+}
+
+/// Sends frames until told to stop: each new one as it comes, as long as the pace takes it
+/// (ADR-0097). A source that stays still gives no frames; then the last one is sent again,
+/// half a frame's time after the next should have come, so a viewer coming in gets its key
+/// frame and the stream does not fall quiet.
 #[allow(clippy::too_many_arguments, reason = "one call, right above")]
 fn pump(
     frames: &mut dyn Frames,
-    mut current: Option<I420Buffer>,
+    mut current: Option<Captured>,
     mut encoding: Encoding,
     source: &NativeVideoSource,
     quality: StreamQuality,
@@ -982,64 +1088,95 @@ fn pump(
     mut light: LightFeed<'_>,
     began: &Notify,
 ) {
-    let tick = Duration::from_secs_f64(1.0 / f64::from(quality.fps));
+    let mut pace = Pace::new(quality.fps);
+    let interval = pace.interval();
+    let mut stamps = Stamps::new(started);
     let mut key = true;
     let mut first = true;
-    let mut next = Instant::now();
-    // A window that does not change gives no frames, and the stream goes on all the same: for
-    // a viewer's key frame and for the fps on their panel, as with the SDK's capturer.
     let mut last: Option<I420Buffer> = None;
+    // When the last frame sent that the source made was made.
+    let mut last_made: Option<Instant> = None;
+    let mut repeat_at = Instant::now() + interval * 3 / 2;
+    let mut report = Report::default();
+    let mut reported = Instant::now();
     while !stop.load(Ordering::Relaxed) {
         if frames.gone() {
             eprintln!("[oc-stream] the source is gone");
             return;
         }
-        if let Some(frame) = current.take().or_else(|| frames.next(tick)) {
-            last = Some(frame);
+        if reported.elapsed() >= REPORT_EVERY {
+            report.say(reported.elapsed());
+            report = Report::default();
+            reported = Instant::now();
         }
-        if let Some(frame) = &mut last {
-            if (frame.width(), frame.height()) != (encoding.width, encoding.height) {
-                // A window changed size: a new encoder, starting with a key frame.
-                match Encoding::new(
-                    frame.width(),
-                    frame.height(),
-                    quality.fps,
-                    ceiling(quality, frame.height()),
-                    choice,
-                ) {
-                    Ok(fresh) => encoding = fresh,
-                    Err(e) => {
-                        eprintln!("[oc-stream] {e}");
-                        return;
-                    }
+        let wait = repeat_at.saturating_duration_since(Instant::now());
+        let (at, repeat) = match current.take().or_else(|| frames.next(wait)) {
+            Some(frame) => {
+                report.made += 1 + frame.missed;
+                report.missed += frame.missed;
+                last = Some(frame.picture);
+                if !pace.offer(frame.at) {
+                    report.thinned += 1;
+                    continue;
                 }
-                key = true;
+                if let Some(before) = last_made.replace(frame.at) {
+                    report.note_gap(frame.at.saturating_duration_since(before), interval);
+                }
+                (frame.at, false)
             }
-            let steering = &light.wanted.steering;
-            if let Err(e) = encoding.send(
-                frame,
-                source,
-                started,
-                &mut key,
-                &Rate::Steered(&steering.full_target),
-                &steering.full_key,
+            None if Instant::now() >= repeat_at && last.is_some() => {
+                report.repeated += 1;
+                (Instant::now(), true)
+            }
+            None => continue,
+        };
+        let Some(frame) = &mut last else {
+            continue;
+        };
+        if (frame.width(), frame.height()) != (encoding.width, encoding.height) {
+            // A window changed size: a new encoder, starting with a key frame.
+            match Encoding::new(
+                frame.width(),
+                frame.height(),
+                quality.fps,
+                ceiling(quality, frame.height()),
+                choice,
             ) {
-                eprintln!("[oc-stream] {e}");
-                return;
+                Ok(fresh) => encoding = fresh,
+                Err(e) => {
+                    eprintln!("[oc-stream] {e}");
+                    return;
+                }
             }
-            if std::mem::take(&mut first) {
-                began.notify_one();
-            }
-            light.offer(frame);
+            key = true;
         }
-        next += tick;
-        let now = Instant::now();
-        if next > now {
-            std::thread::sleep(next - now);
+        let steering = &light.wanted.steering;
+        if let Err(e) = encoding.send(
+            frame,
+            stamps.of(at),
+            source,
+            &mut key,
+            &Rate::Steered(&steering.full_target),
+            &steering.full_key,
+        ) {
+            eprintln!("[oc-stream] {e}");
+            return;
+        }
+        report.sent += 1;
+        if std::mem::take(&mut first) {
+            began.notify_one();
+        }
+        light.offer(frame, at);
+        repeat_at = if repeat {
+            // Still nothing new: the stream keeps its rate.
+            at + interval
         } else {
-            // Behind: drop the debt, do not rush to catch up.
-            next = now;
-        }
+            // The next frame is due a frame's time after this one; a repeat waits half a frame
+            // more, so a frame that is a little late still comes first. Not from long ago: a
+            // frame that took long on its way does not bring the repeat on at once.
+            let floor = Instant::now().checked_sub(interval).unwrap_or(at);
+            at.max(floor) + interval * 3 / 2
+        };
     }
 }
 
@@ -1107,6 +1244,17 @@ mod tests {
     }
 
     #[test]
+    fn stamps_count_from_the_capture_and_never_go_back() {
+        let started = Instant::now();
+        let mut stamps = Stamps::new(started);
+        assert_eq!(stamps.of(started + Duration::from_millis(16)), 16_000);
+        // A repeat stamped when sent, then a frame captured a moment before it.
+        assert_eq!(stamps.of(started + Duration::from_millis(40)), 40_000);
+        assert_eq!(stamps.of(started + Duration::from_millis(39)), 40_001);
+        assert_eq!(stamps.of(started + Duration::from_millis(50)), 50_000);
+    }
+
+    #[test]
     fn a_small_picture_takes_no_more_than_its_size_asks() {
         assert_eq!(rate_for(q(1440, 60), 1440), 20_000_000);
         assert_eq!(rate_for(q(1440, 60), 1080), 10_000_000, "a 1080p screen");
@@ -1115,15 +1263,51 @@ mod tests {
         assert_eq!(rate_for(q(720, 60), 720), 5_000_000);
     }
 
+    /// A test source's own clock: a frame every sixtieth of a second, as a screen makes them,
+    /// whatever the stream's pace.
+    #[derive(Default)]
+    struct SourceClock {
+        next: Option<Instant>,
+    }
+
+    impl SourceClock {
+        const STEP: Duration = Duration::from_nanos(16_666_667);
+
+        /// Waits for the next frame's moment and gives it.
+        fn tick(&mut self) -> Instant {
+            let now = Instant::now();
+            let due = self.next.unwrap_or(now);
+            if due > now {
+                std::thread::sleep(due - now);
+            }
+            // A source left waiting does not make up for it in a burst.
+            self.next = Some(due.max(now) + Self::STEP);
+            due
+        }
+    }
+
     /// Moving stripes at a fixed size.
     struct Stripes {
         width: u32,
         height: u32,
         frame: u32,
+        clock: SourceClock,
+    }
+
+    impl Stripes {
+        fn new(width: u32, height: u32) -> Self {
+            Self {
+                width,
+                height,
+                frame: 0,
+                clock: SourceClock::default(),
+            }
+        }
     }
 
     impl Frames for Stripes {
-        fn next(&mut self, _wait: Duration) -> Option<I420Buffer> {
+        fn next(&mut self, _wait: Duration) -> Option<Captured> {
+            let at = self.clock.tick();
             let mut buffer = I420Buffer::new(self.width, self.height);
             let (stride_y, _, _) = buffer.strides();
             let (y, u, v) = buffer.data_mut();
@@ -1135,7 +1319,11 @@ mod tests {
             u.fill(128);
             v.fill(128);
             self.frame += 1;
-            Some(buffer)
+            Some(Captured {
+                picture: buffer,
+                at,
+                missed: 0,
+            })
         }
     }
 
@@ -1147,6 +1335,7 @@ mod tests {
         height: u32,
         planes: Vec<Vec<u8>>,
         frame: usize,
+        clock: SourceClock,
     }
 
     impl Noise {
@@ -1170,12 +1359,14 @@ mod tests {
                 height,
                 planes,
                 frame: 0,
+                clock: SourceClock::default(),
             }
         }
     }
 
     impl Frames for Noise {
-        fn next(&mut self, _wait: Duration) -> Option<I420Buffer> {
+        fn next(&mut self, _wait: Duration) -> Option<Captured> {
+            let at = self.clock.tick();
             let mut buffer = I420Buffer::new(self.width, self.height);
             let (stride_y, _, _) = buffer.strides();
             let (y, u, v) = buffer.data_mut();
@@ -1187,7 +1378,11 @@ mod tests {
             u.fill(128);
             v.fill(128);
             self.frame += 1;
-            Some(buffer)
+            Some(Captured {
+                picture: buffer,
+                at,
+                missed: 0,
+            })
         }
     }
 
@@ -1198,7 +1393,7 @@ mod tests {
     }
 
     impl Frames for Closing {
-        fn next(&mut self, _wait: Duration) -> Option<I420Buffer> {
+        fn next(&mut self, _wait: Duration) -> Option<Captured> {
             self.left = self.left.saturating_sub(1);
             self.stripes.next(Duration::ZERO)
         }
@@ -1433,7 +1628,7 @@ mod tests {
     }
 
     impl Frames for Still {
-        fn next(&mut self, wait: Duration) -> Option<I420Buffer> {
+        fn next(&mut self, wait: Duration) -> Option<Captured> {
             if std::mem::replace(&mut self.given, true) {
                 std::thread::sleep(wait);
                 return None;
@@ -1455,11 +1650,7 @@ mod tests {
                 EncoderChoice::Best,
                 || {
                     Ok(Box::new(Still {
-                        stripes: Stripes {
-                            width: 1280,
-                            height: 720,
-                            frame: 0,
-                        },
+                        stripes: Stripes::new(1280, 720),
                         given: false,
                     }) as Box<dyn Frames>)
                 },
@@ -1491,13 +1682,7 @@ mod tests {
                 room.stun.clone(),
                 q(720, 60),
                 EncoderChoice::Best,
-                || {
-                    Ok(Box::new(Stripes {
-                        width: 1280,
-                        height: 720,
-                        frame: 0,
-                    }) as Box<dyn Frames>)
-                },
+                || Ok(Box::new(Stripes::new(1280, 720)) as Box<dyn Frames>),
             )
             .await
             .unwrap();
@@ -1613,13 +1798,7 @@ mod tests {
                 room.stun.clone(),
                 q(720, 30),
                 EncoderChoice::Best,
-                || {
-                    Ok(Box::new(Stripes {
-                        width: 1280,
-                        height: 720,
-                        frame: 0,
-                    }) as Box<dyn Frames>)
-                },
+                || Ok(Box::new(Stripes::new(1280, 720)) as Box<dyn Frames>),
             )
             .await
             .unwrap();
@@ -1631,6 +1810,64 @@ mod tests {
             stream.stop().await;
             room.leave().await;
         });
+    }
+
+    /// Every screen through the direct capture: frames come with the time the system made
+    /// them, fresh and in order. A screen that does not change gives none, so the cursor moves
+    /// on each.
+    /// Needs a desktop, so not in CI.
+    #[test]
+    #[ignore = "needs a desktop"]
+    fn real_screens_give_frames_with_their_times() {
+        use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO};
+        use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos};
+        let mut cursor = windows::Win32::Foundation::POINT::default();
+        // SAFETY: `cursor` outlives the call.
+        unsafe { GetCursorPos(&raw mut cursor) }.unwrap();
+        for screen in list_sources()
+            .into_iter()
+            .filter(|s| s.kind == SourceKind::Screen)
+        {
+            let mut info = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            let monitor = super::super::wgc::screen_monitor(screen.id).unwrap();
+            // SAFETY: `info` outlives the call and says its own size.
+            assert!(unsafe { GetMonitorInfoW(monitor, &raw mut info) }.as_bool());
+            let (x, y) = (
+                i32::midpoint(info.rcMonitor.left, info.rcMonitor.right),
+                i32::midpoint(info.rcMonitor.top, info.rcMonitor.bottom),
+            );
+            let mut capture = Desktop::open(SourceKind::Screen, screen.id, q(1080, 60)).unwrap();
+            let begun = Instant::now();
+            let mut times = Vec::new();
+            while begun.elapsed() < Duration::from_secs(2) {
+                // SAFETY: plain values; the cursor goes back where it was below.
+                let _ = unsafe {
+                    SetCursorPos(x + begun.elapsed().subsec_millis().cast_signed() % 40, y)
+                };
+                if let Some(frame) = capture.next(Duration::from_millis(20)) {
+                    let age = frame.at.elapsed();
+                    assert!(age < Duration::from_millis(200), "{age:?} old");
+                    times.push(frame.at);
+                }
+            }
+            let steps: Vec<f64> = times
+                .windows(2)
+                .map(|w| w[1].saturating_duration_since(w[0]).as_secs_f64() * 1000.0)
+                .collect();
+            eprintln!(
+                "screen {}: {} frames in 2 s, steps {:?} ms",
+                screen.id,
+                times.len(),
+                &steps[..steps.len().min(12)]
+            );
+            assert!(times.len() > 10, "{}", times.len());
+            assert!(times.windows(2).all(|w| w[0] < w[1]), "in order");
+        }
+        // SAFETY: plain values.
+        let _ = unsafe { SetCursorPos(cursor.x, cursor.y) };
     }
 
     /// A real window of ours through the direct capture: its size, a new size, and its end.
@@ -1661,6 +1898,7 @@ mod tests {
             let begun = Instant::now();
             while begun.elapsed() < Duration::from_secs(5) {
                 if let Some(frame) = capture.next(Duration::from_millis(50)) {
+                    let frame = frame.picture;
                     if wanted(frame.height()) {
                         return Some((frame.width(), frame.height()));
                     }
@@ -1891,11 +2129,7 @@ mod tests {
                 EncoderChoice::Best,
                 || {
                     Ok(Box::new(Closing {
-                        stripes: Stripes {
-                            width: 1280,
-                            height: 720,
-                            frame: 0,
-                        },
+                        stripes: Stripes::new(1280, 720),
                         left: 30,
                     }) as Box<dyn Frames>)
                 },
@@ -1932,13 +2166,7 @@ mod tests {
                 room.stun.clone(),
                 q(720, 30),
                 EncoderChoice::Best,
-                || {
-                    Ok(Box::new(Stripes {
-                        width: 1280,
-                        height: 720,
-                        frame: 0,
-                    }) as Box<dyn Frames>)
-                },
+                || Ok(Box::new(Stripes::new(1280, 720)) as Box<dyn Frames>),
             )
             .await
             .unwrap();

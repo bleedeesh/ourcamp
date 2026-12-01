@@ -8,6 +8,7 @@ mod camps;
 mod commands;
 mod deep_link;
 mod levels;
+mod log_file;
 mod open_link;
 mod participants;
 mod stream;
@@ -229,6 +230,8 @@ pub fn run() {
                     engine.load_sound(dir.clone());
                 }
                 hold_profile(app, dir);
+                // After the lock: a second copy, about to quit, must not take this one's log.
+                log_file::start(dir);
             }
             let camps: CampsState = dir
                 .and_then(|dir| Camps::load(&dir).map_err(|e| e.to_string()))
