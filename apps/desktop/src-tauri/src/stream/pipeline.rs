@@ -1139,6 +1139,58 @@ mod tests {
         }
     }
 
+    /// Pictures no encoder can squeeze: random brightness, a few frames made once and taken
+    /// in turn (a debug build cannot make 55 million random bytes a second). Stripes cost
+    /// ~150 kbit/s; this fills whatever bitrate the encoder is given.
+    struct Noise {
+        width: u32,
+        height: u32,
+        planes: Vec<Vec<u8>>,
+        frame: usize,
+    }
+
+    impl Noise {
+        fn new(width: u32, height: u32) -> Self {
+            let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+            let planes = (0..7)
+                .map(|_| {
+                    (0..width * height)
+                        .map(|_| {
+                            // xorshift64: plenty random for an encoder.
+                            state ^= state << 13;
+                            state ^= state >> 7;
+                            state ^= state << 17;
+                            (state >> 24) as u8
+                        })
+                        .collect()
+                })
+                .collect();
+            Self {
+                width,
+                height,
+                planes,
+                frame: 0,
+            }
+        }
+    }
+
+    impl Frames for Noise {
+        fn next(&mut self, _wait: Duration) -> Option<I420Buffer> {
+            let mut buffer = I420Buffer::new(self.width, self.height);
+            let (stride_y, _, _) = buffer.strides();
+            let (y, u, v) = buffer.data_mut();
+            let plane = &self.planes[self.frame % self.planes.len()];
+            let width = self.width as usize;
+            for (line, source) in y.chunks_mut(stride_y as usize).zip(plane.chunks(width)) {
+                line[..width].copy_from_slice(source);
+            }
+            u.fill(128);
+            v.fill(128);
+            self.frame += 1;
+            Some(buffer)
+        }
+    }
+
     /// Stripes until the source closes, like a window being closed.
     struct Closing {
         stripes: Stripes,
@@ -1497,7 +1549,9 @@ mod tests {
     }
 
     /// A direct connection starts at the ceiling (ADR-0081), so the full layer is steered to
-    /// near it within seconds and the pictures arrive: no climbing like in the room (ADR-0062).
+    /// near it and the pictures arrive at that rate within seconds: no climbing like in the
+    /// room (ADR-0062, 0067). Noise, not stripes: stripes squeeze to ~150 kbit/s and would pass
+    /// on the start bitrate alone (ADR-0092).
     #[test]
     #[ignore = "needs LiveKit: pnpm livekit"]
     fn a_stream_gets_its_bitrate_at_once() {
@@ -1509,13 +1563,7 @@ mod tests {
                 room.stun.clone(),
                 q(720, 60),
                 EncoderChoice::Best,
-                || {
-                    Ok(Box::new(Stripes {
-                        width: 1280,
-                        height: 720,
-                        frame: 0,
-                    }) as Box<dyn Frames>)
-                },
+                || Ok(Box::new(Noise::new(1280, 720)) as Box<dyn Frames>),
             )
             .await
             .unwrap();
@@ -1539,7 +1587,14 @@ mod tests {
                 arrived * 4
             );
             assert!(target > ceiling * 0.8, "target {target} of {ceiling}");
-            assert!(arrived > 0, "the pictures come over the connection");
+            // Noise fills any bitrate, so this is the stream itself at its ceiling, in its
+            // first seconds — not the start bitrate the connection was told (ADR-0092).
+            #[allow(clippy::cast_precision_loss)]
+            let arrived_bps = (arrived * 4) as f64;
+            assert!(
+                arrived_bps > ceiling * 0.8,
+                "{arrived_bps} bit/s arrived of {ceiling}"
+            );
             stream.stop().await;
             room.leave().await;
         });
