@@ -4,8 +4,8 @@ import type { UserId } from "./types.ts";
  * Local, per-user listening volume.
  *
  * Mirrors `oc_audio::gain`: 100 % = as sent, 200 % = twice the amplitude (≈ +6 dB).
- * Volumes belong to the *listener* and follow the person across every camp, like
- * TeamSpeak — if Max is always too loud, he is turned down everywhere.
+ * Volumes belong to the *listener* and follow the person across every camp —
+ * if Max is always too loud, he is turned down everywhere.
  */
 export const MIN_VOLUME = 0;
 export const MAX_VOLUME = 200;

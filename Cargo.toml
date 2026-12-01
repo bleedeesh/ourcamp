@@ -33,7 +33,7 @@ default-members = [
 [workspace.package]
 edition = "2021"
 rust-version = "1.89"
-license = "UNLICENSED"
+license = "AGPL-3.0-only"
 publish = false
 
 [workspace.lints.rust]

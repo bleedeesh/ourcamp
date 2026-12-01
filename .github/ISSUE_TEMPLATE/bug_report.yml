@@ -1,0 +1,30 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Version
+      description: Shown in the app settings or in the server window.
+      placeholder: 0.1.2
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Where
+      multiple: true
+      options: [App, Server window (Windows), Server (Linux)]
+  - type: input
+    attributes:
+      label: OS
+      placeholder: Windows 11 24H2
+  - type: textarea
+    attributes:
+      label: Logs or screenshots
+      description: Remove server addresses and links you do not want to share.

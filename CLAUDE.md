@@ -1,6 +1,6 @@
 # OurCamp — контекст для Claude Code
 
-Пет-проект Димы (не рабочий). Компактный голосовой клиент в духе TeamSpeak.
+Пет-проект Димы (не рабочий). Компактный голосовой клиент со своими серверами.
 Отвечать по-русски. Подробности — в `docs/` (architecture, roadmap, decisions/ — ADR).
 
 **На паузе с 2026-11-02.** Если работа возобновляется, начать с `docs/pause.md`: где остановились, что
@@ -75,7 +75,7 @@
 - `vendor/livekit-0.9.7` — копия LiveKit SDK через `[patch.crates-io]`: признак стерео для звука стрима (ADR-0055) потолок соединения, запускающий пробу канала для стрима (ADR-0062), и проба по запросу (ADR-0065), убрать, когда всё это выйдет в релизе.
 - Node в среде агента — через nvs: `%LOCALAPPDATA%\nvs\node\24.21.0\x64` (не в PATH).
 - CI зелёный (8 задач, вкл. Miri, тесты с LiveKit в Docker и `managed` на Ubuntu + Windows). Тесты стримов и голоса с LiveKit — и в Windows-задаче `desktop`, LiveKit там бинарником в dev-режиме (ADR-0093, 0094). Linux-сборке нужен clang ≥ 21.
-  Remote: github.com/bleedeesh/ourcamp (публичный). Статус «Переподключение…» в панели и
+  Remote: github.com/bleedeesh/ourcamp (публичный, AGPL-3.0-only; README по-английски + `README.ru.md`, ADR-0095). Статус «Переподключение…» в панели и
   «нет связи, переподключаемся…» в шапке — ADR-0086. Окончательный разрыв: `voice://disconnected` = `{ message, retry }`,
   при `retry` клиент сам заходит снова с паузами (`VoiceController`, ADR-0087).
 - CI: `.github/workflows/ci.yml`, задача `voice` поднимает `dev/compose.yaml` и гоняет
