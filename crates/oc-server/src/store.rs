@@ -84,6 +84,8 @@ pub struct Camp {
     pub channels: Vec<Channel>,
     /// Anyone may come in without an invite (ADR-0040).
     pub open: bool,
+    /// Upload the owner gives the server, Mbit/s (ADR-0091).
+    pub upload_mbps: Option<u32>,
 }
 
 /// What a token is, as far as the server knows.
@@ -331,6 +333,7 @@ impl Store {
             name,
             channels,
             open: is_open(&self.conn)?,
+            upload_mbps: upload_mbps(&self.conn)?,
         })
     }
 
@@ -345,6 +348,25 @@ impl Store {
              ON CONFLICT (key) DO UPDATE SET value = excluded.value",
             [if open { "1" } else { "0" }],
         )?;
+        Ok(())
+    }
+
+    /// How much upload the owner gives the server (ADR-0091); `None` forgets it. Kept in
+    /// `meta` like `open`: no schema change.
+    ///
+    /// # Errors
+    /// On database failure.
+    pub fn set_upload(&self, mbps: Option<u32>) -> StoreResult<()> {
+        match mbps {
+            Some(mbps) => self.conn.execute(
+                "INSERT INTO meta (key, value) VALUES ('upload_mbps', ?1)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                [mbps.to_string()],
+            )?,
+            None => self
+                .conn
+                .execute("DELETE FROM meta WHERE key = 'upload_mbps'", [])?,
+        };
         Ok(())
     }
 
@@ -805,10 +827,37 @@ fn is_open(conn: &Connection) -> StoreResult<bool> {
         .is_some_and(|v| v == "1"))
 }
 
+/// The owner's upload (ADR-0091); absent or unreadable means not given.
+fn upload_mbps(conn: &Connection) -> StoreResult<Option<u32>> {
+    Ok(conn
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'upload_mbps'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?
+        .and_then(|v| v.parse().ok()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use oc_proto::AvatarFormat;
+
+    #[test]
+    fn the_owners_upload_is_kept_until_forgotten() {
+        let store = Store::open_in_memory("x").unwrap();
+        assert_eq!(
+            store.camp().unwrap().upload_mbps,
+            None,
+            "not given at first"
+        );
+        store.set_upload(Some(100)).unwrap();
+        store.set_upload(Some(50)).unwrap();
+        assert_eq!(store.camp().unwrap().upload_mbps, Some(50));
+        store.set_upload(None).unwrap();
+        assert_eq!(store.camp().unwrap().upload_mbps, None);
+    }
 
     #[test]
     fn a_camp_without_the_old_afk_campfire_gets_exactly_one_at_the_end() {

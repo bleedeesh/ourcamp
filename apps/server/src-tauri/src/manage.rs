@@ -50,6 +50,19 @@ pub async fn server_set_open(host: State<'_, Arc<Host>>, open: bool) -> Result<(
         .map_err(|e| describe(&e))
 }
 
+/// How much upload the owner gives the server, which sets the limit of streams (ADR-0091).
+#[tauri::command]
+pub async fn server_set_upload(
+    host: State<'_, Arc<Host>>,
+    mbps: Option<u32>,
+) -> Result<(), String> {
+    manager(&host)
+        .await?
+        .set_upload(mbps)
+        .await
+        .map_err(|e| describe(&e))
+}
+
 #[tauri::command]
 pub async fn server_rename_camp(host: State<'_, Arc<Host>>, name: String) -> Result<(), String> {
     manager(&host)

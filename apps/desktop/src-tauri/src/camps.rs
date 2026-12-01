@@ -748,6 +748,41 @@ impl Camps {
         .map_err(moderation_error)
     }
 
+    /// Asks the open camp — the one voice is in — for a place for a stream (ADR-0091).
+    /// A camp older than that has no limit: its "not found" lets the stream go.
+    ///
+    /// # Errors
+    /// No place left (with the limit when known), no open camp, unreachable camp.
+    pub async fn take_stream_place(&self) -> Result<(), CampError> {
+        let id = self
+            .lock()
+            .current
+            .clone()
+            .ok_or("Сначала зайдите на сервер")?;
+        let camp = self.camp(&id)?;
+        let client = camp.client()?;
+        let answer = match client.take_stream_place(&camp.session()).await {
+            Err(ClientError::Api(ErrorCode::Unauthorized)) => {
+                let session = self.relogin(&camp, &client).await?;
+                client.take_stream_place(&session).await
+            }
+            other => other,
+        };
+        match answer {
+            Ok(()) | Err(ClientError::Api(ErrorCode::NotFound)) => Ok(()),
+            Err(ClientError::Api(ErrorCode::TooManyStreams)) => Err(no_stream_place(
+                self.last_live
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .as_ref()
+                    .filter(|live| live.camp_id == id)
+                    .and_then(|live| live.state.as_ref())
+                    .map(|state| oc_proto::stream_limit(state.upload_mbps)),
+            )),
+            Err(other) => Err(describe(other)),
+        }
+    }
+
     /// Whether `id` is the open camp (the one voice can be in).
     pub fn is_current(&self, id: &str) -> bool {
         self.lock().current.as_deref() == Some(id)
@@ -1045,6 +1080,23 @@ fn moderation_error(e: ClientError) -> CampError {
     }
 }
 
+/// Why a stream did not start: the server is full (ADR-0091).
+fn no_stream_place(limit: Option<u32>) -> CampError {
+    match limit {
+        Some(1) => "На сервере уже идёт стрим — хозяин сервера разрешил только один сразу".into(),
+        Some(limit) => {
+            let word = match (limit % 10, limit % 100) {
+                (_, 11..=14) => "стримов",
+                (1, _) => "стрим",
+                (2..=4, _) => "стрима",
+                _ => "стримов",
+            };
+            format!("На сервере уже {limit} {word} — больше хозяин сервера не разрешил")
+        }
+        None => "На сервере уже столько стримов, сколько разрешил его хозяин".into(),
+    }
+}
+
 fn describe(e: ClientError) -> CampError {
     if let Some(problem) = e.certificate_problem() {
         return certificate_problem(problem);
@@ -1063,6 +1115,9 @@ fn describe(e: ClientError) -> CampError {
             ErrorCode::NotInVoice => "Участник уже вышел из голосового канала",
             ErrorCode::Silenced => "Вам запрещено говорить и писать на этом сервере",
             ErrorCode::TooFast => "Слишком быстро — подождите пару секунд",
+            ErrorCode::TooManyStreams => {
+                "На сервере уже столько стримов, сколько разрешил его хозяин"
+            }
             ErrorCode::BadRequest => "Сервер не принял данные — проверьте имя (до 32 символов)",
             ErrorCode::Internal => "Ошибка на сервере",
         }
@@ -1079,6 +1134,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("oc-camps-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn a_full_server_says_how_many_streams_it_carries() {
+        assert!(no_stream_place(Some(1)).contains("только один"));
+        assert_eq!(
+            no_stream_place(Some(2)),
+            "На сервере уже 2 стрима — больше хозяин сервера не разрешил"
+        );
+        assert!(no_stream_place(Some(9)).contains("9 стримов"));
+        assert!(no_stream_place(None).contains("сколько разрешил"));
     }
 
     #[test]

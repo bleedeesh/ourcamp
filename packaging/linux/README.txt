@@ -38,6 +38,7 @@ OurCamp Server для Linux
     sudo ourcamp kick Боб
     sudo ourcamp open                      пускать всех, у кого есть адрес
     sudo ourcamp invite-only               только по приглашению
+    sudo ourcamp upload 100                отдача сервера, Мбит/с: из неё предел стримов
 Все команды: ourcamp --help
 
 Домен с сертификатом Let's Encrypt

@@ -23,6 +23,7 @@ mod rooms;
 mod rtc;
 mod serve;
 pub mod store;
+mod streams;
 mod stun;
 mod tls;
 pub mod upnp;

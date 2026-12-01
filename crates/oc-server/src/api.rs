@@ -27,6 +27,7 @@ use tokio::sync::{broadcast, watch};
 
 use crate::manage::{Directive, ManageError, Manager};
 use crate::store::{canonical_token, Device, LoginError, Store, StoreResult};
+use crate::streams::StreamPlaces;
 use crate::LiveKit;
 
 /// A nonce must be signed and sent back within this time.
@@ -61,6 +62,8 @@ pub struct AppState {
     manager: Manager,
     /// How fast each member may write (ADR-0048).
     write_limit: Arc<chat::WriteLimit>,
+    /// Places for streams given out (ADR-0091).
+    stream_places: Arc<StreamPlaces>,
 }
 
 impl AppState {
@@ -85,6 +88,7 @@ impl AppState {
             directives,
             manager,
             write_limit: Arc::default(),
+            stream_places: Arc::default(),
             store,
             nonces: Arc::default(),
             fingerprint,
@@ -173,7 +177,7 @@ impl IntoResponse for ApiError {
             | ErrorCode::Forbidden
             | ErrorCode::Silenced => StatusCode::FORBIDDEN,
             ErrorCode::NotFound => StatusCode::NOT_FOUND,
-            ErrorCode::NotInVoice => StatusCode::CONFLICT,
+            ErrorCode::NotInVoice | ErrorCode::TooManyStreams => StatusCode::CONFLICT,
             ErrorCode::TooFast => StatusCode::TOO_MANY_REQUESTS,
             ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         };
@@ -206,6 +210,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/members/{id}", delete(kick))
         .route("/api/v1/members/{id}/move", post(move_member))
         .route("/api/v1/members/{id}/silenced", put(set_silenced))
+        .route("/api/v1/streams", post(take_stream_place))
         .route("/api/v1/channels/{id}/token", post(room_token))
         .route(
             "/api/v1/channels/{id}/messages",
@@ -366,6 +371,25 @@ async fn leave(State(state): State<AppState>, headers: HeaderMap) -> Result<Stat
     } else {
         Err(ApiError(ErrorCode::Unauthorized))
     }
+}
+
+/// `POST /api/v1/streams`: a member asks for a place before streaming (ADR-0091). The
+/// app asks; LiveKit itself does not stop a stream past the limit.
+async fn take_stream_place(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let hash = session_hash(&headers)?;
+    let member = state
+        .with_store(move |s| s.session_member(&hash))
+        .await?
+        .ok_or(ApiError(ErrorCode::Unauthorized))?;
+    let camp = Arc::clone(&state.events.borrow());
+    state
+        .stream_places
+        .take(&member.user_id, &camp, Instant::now())
+        .map_err(|_| ApiError(ErrorCode::TooManyStreams))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `POST /api/v1/members/{id}/move`: a moderator or admin moves someone sitting in voice

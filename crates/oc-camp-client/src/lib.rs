@@ -305,6 +305,17 @@ impl CampClient {
             .await
     }
 
+    /// Asks for a place for a stream before starting one (ADR-0091). A server older than
+    /// that answers [`ErrorCode::NotFound`]: it has no limit.
+    ///
+    /// # Errors
+    /// [`ErrorCode::TooManyStreams`], [`ErrorCode::Unauthorized`].
+    pub async fn take_stream_place(&self, session: &Session) -> Result<(), ClientError> {
+        self.http
+            .post_no_content("/api/v1/streams", &session.token, &serde_json::json!({}))
+            .await
+    }
+
     /// Renames this member (ADR-0057).
     ///
     /// # Errors

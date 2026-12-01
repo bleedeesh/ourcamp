@@ -36,6 +36,42 @@ export interface Load {
   /** kbit/s to the members: what fills the owner's upload. Null until measured, and always with an outside LiveKit. */
   sentKbps: number | null;
   receivedKbps: number | null;
+  /** Upload the owner gives the server, Mbit/s (ADR-0091); null until they say. */
+  uploadMbps: number | null;
+  /** Streams at once it allows. */
+  streamLimit: number;
+  /** Too little upload for a stream beside voice. */
+  uploadTight: boolean;
+}
+
+/** Upload speeds offered, Mbit/s: the same as `oc_proto::UPLOAD_CHOICES` (ADR-0091). */
+export const UPLOAD_CHOICES = [10, 20, 50, 100, 200, 500, 1000] as const;
+
+/** The list of speeds; "unset" for not given. */
+export function uploadEntries(): { value: string; label: string }[] {
+  return [
+    { value: "unset", label: "Не указано" },
+    ...UPLOAD_CHOICES.map((mbps) => ({ value: String(mbps), label: `${mbps} Мбит/с` })),
+  ];
+}
+
+/**
+ * `oc_proto::stream_limit` for the browser demo alone: the window shows the camp's own
+ * figure. Kept equal by the same table in both tests.
+ */
+export function demoStreamLimit(uploadMbps: number | null): number {
+  if (uploadMbps === null) return 2;
+  const budget = Math.floor(uploadMbps / 5) * 4;
+  return Math.min(10, Math.max(1, Math.floor(Math.max(0, budget - 8) / 8)));
+}
+
+/** What the chosen speed allows, under the list (ADR-0091). */
+export function streamLimitText(load: Load): string {
+  const streams = `до ${load.streamLimit} ${plural(load.streamLimit, "стрима", "стримов", "стримов")} сразу`;
+  if (load.uploadMbps === null) {
+    return `Сейчас ${streams}. Укажите скорость отдачи — предел станет по вашему интернету.`;
+  }
+  return `${load.uploadMbps} Мбит/с: ${streams}, голосу оставлено 8 Мбит/с. Кто начнёт стрим сверх предела, увидит причину.`;
 }
 
 export interface ServerStatus {

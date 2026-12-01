@@ -224,12 +224,16 @@ pub fn stream_volume(state: State<'_, EngineState>, percent: f32) -> Result<(), 
 #[tauri::command]
 pub async fn stream_start(
     state: State<'_, EngineState>,
+    camps_state: State<'_, CampsState>,
     kind: crate::stream::SourceKind,
     id: u64,
     quality: crate::stream::StreamQuality,
     sound: bool,
 ) -> Result<(), String> {
-    engine(&state)?
+    let engine = engine(&state)?;
+    // The camp's limit of streams (ADR-0091); a stream already going keeps its place.
+    camps(&camps_state)?.take_stream_place().await?;
+    engine
         .start_stream(kind, id, quality, sound)
         .await
         .inspect_err(|e| eprintln!("[ourcamp] stream: {e}"))

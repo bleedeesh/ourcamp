@@ -533,6 +533,50 @@ pub struct CampState {
     /// app compares with what it has read, and how it notices messages it missed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub chats: BTreeMap<String, u64>,
+    /// How much of their upload the owner gives the server, Mbit/s (ADR-0091); `None` until
+    /// they say. The limit of streams follows from it: [`stream_limit`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload_mbps: Option<u32>,
+}
+
+/// Upload speeds the server window offers, Mbit/s (ADR-0091).
+pub const UPLOAD_CHOICES: [u32; 7] = [10, 20, 50, 100, 200, 500, 1000];
+
+/// Streams at once when the owner has not given the upload (ADR-0091).
+pub const STREAMS_UNSET: u32 = 2;
+/// Never more streams than this, whatever the upload.
+pub const MAX_STREAMS: u32 = 10;
+/// What voice takes, Mbit/s: a channel of 10 without DTX is about 7 (ADR-0008).
+const VOICE_MBPS: u32 = 8;
+/// What one stream takes from the server, Mbit/s: its sound to ten viewers (~1.3) and the
+/// light layer to two of them (~6) whom the direct picture did not reach (ADR-0065, 0081).
+const STREAM_MBPS: u32 = 8;
+
+/// How many streams a server may carry at once with `upload_mbps` of upload (ADR-0091):
+/// 80 % of it, less voice, by the cost of a stream; at least one, at most [`MAX_STREAMS`].
+#[must_use]
+pub const fn stream_limit(upload_mbps: Option<u32>) -> u32 {
+    let Some(upload) = upload_mbps else {
+        return STREAMS_UNSET;
+    };
+    let budget = (upload / 5).saturating_mul(4);
+    let streams = budget.saturating_sub(VOICE_MBPS) / STREAM_MBPS;
+    if streams < 1 {
+        1
+    } else if streams > MAX_STREAMS {
+        MAX_STREAMS
+    } else {
+        streams
+    }
+}
+
+/// Whether `upload_mbps` is too little for even one stream beside voice: the window warns.
+#[must_use]
+pub const fn upload_is_tight(upload_mbps: Option<u32>) -> bool {
+    match upload_mbps {
+        Some(upload) => (upload / 5).saturating_mul(4) < VOICE_MBPS + STREAM_MBPS,
+        None => false,
+    }
 }
 
 /// A camp member's profile.
@@ -605,6 +649,8 @@ pub enum ErrorCode {
     Silenced,
     /// Writing faster than a person does (ADR-0048); a moment later it goes through.
     TooFast,
+    /// The server carries as many streams as its owner allows (ADR-0091).
+    TooManyStreams,
     /// Server-side failure.
     Internal,
 }
@@ -750,6 +796,7 @@ mod tests {
             }],
             open: true,
             chats: BTreeMap::from([("c1".into(), 7)]),
+            upload_mbps: Some(100),
         });
         let json = serde_json::to_value(&event).unwrap();
         assert_eq!(json["type"], "state");
@@ -781,7 +828,23 @@ mod tests {
         assert_eq!(json["presence"][0]["members"][0]["micMuted"], true);
         assert_eq!(json["presence"][0]["members"][0]["streaming"], true);
         assert_eq!(json["chats"]["c1"], 7);
+        assert_eq!(json["uploadMbps"], 100);
         assert_eq!(serde_json::from_value::<CampEvent>(json).unwrap(), event);
+    }
+
+    #[test]
+    fn the_stream_limit_follows_the_upload() {
+        let limits: Vec<u32> = UPLOAD_CHOICES
+            .iter()
+            .map(|&mbps| stream_limit(Some(mbps)))
+            .collect();
+        assert_eq!(limits, [1, 1, 4, 9, 10, 10, 10]);
+        assert_eq!(stream_limit(None), STREAMS_UNSET);
+        assert_eq!(stream_limit(Some(0)), 1, "one stream is always allowed");
+        assert_eq!(stream_limit(Some(u32::MAX)), MAX_STREAMS);
+        assert!(upload_is_tight(Some(10)));
+        assert!(!upload_is_tight(Some(20)));
+        assert!(!upload_is_tight(None));
     }
 
     #[test]

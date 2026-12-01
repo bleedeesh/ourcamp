@@ -1966,6 +1966,32 @@ async fn writing_too_fast_is_refused_until_a_moment_later() {
     camp.stop().await;
 }
 
+#[tokio::test]
+async fn streams_past_the_owners_limit_are_refused() {
+    let (camp, client, lena, bob) = camp_with_two().await;
+    let mut events = client.events(&lena).await.unwrap();
+    // 20 Mbit/s is room for one stream beside voice (ADR-0091).
+    camp.running.manager().set_upload(Some(20)).await.unwrap();
+    state_where(&mut events, |s| s.upload_mbps == Some(20)).await;
+
+    client.take_stream_place(&lena).await.unwrap();
+    let refused = client.take_stream_place(&bob).await.unwrap_err();
+    assert!(
+        matches!(refused, ClientError::Api(ErrorCode::TooManyStreams)),
+        "{refused:?}"
+    );
+    client
+        .take_stream_place(&lena)
+        .await
+        .expect("asking again keeps the place");
+
+    // Not given: two streams.
+    camp.running.manager().set_upload(None).await.unwrap();
+    state_where(&mut events, |s| s.upload_mbps.is_none()).await;
+    client.take_stream_place(&bob).await.unwrap();
+    camp.stop().await;
+}
+
 // ---- what the server window watches ----
 
 /// The window follows `camp_state` and `ports` until they close, which it takes for the
