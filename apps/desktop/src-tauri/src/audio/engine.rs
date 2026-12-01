@@ -24,7 +24,7 @@ use super::synthetic::SyntheticVoices;
 use super::SourceKey;
 use crate::stream::{OwnStream, ScreenStream, SourceKind, StreamQuality, ViewStatus, Viewer};
 use crate::voice::mic::{install_tap, LocalLevel, MicControl, MicPipeline, TapSlot};
-use crate::voice::room::{Link, RemoteMember, RoomAccess, RoomHost, RoomParams, VoiceRoom};
+use crate::voice::room::{Ended, Link, RemoteMember, RoomAccess, RoomHost, RoomParams, VoiceRoom};
 
 /// How often the watcher looks at the system's devices (ADR-0066).
 const LOOK_EVERY: Duration = Duration::from_secs(3);
@@ -74,8 +74,8 @@ pub struct Participants {
 /// Receives [`Participants`] updates (the app forwards them to the UI).
 pub type ParticipantsListener = Arc<dyn Fn(Participants) + Send + Sync>;
 
-/// Receives the reason, in Russian, when the server ends a voice session (ADR-0020).
-pub type DisconnectListener = Arc<dyn Fn(String) + Send + Sync>;
+/// Learns why the server ended a voice session, and whether to come back (ADR-0020, 0087).
+pub type DisconnectListener = Arc<dyn Fn(Ended) + Send + Sync>;
 
 /// Receives the connection's quality and ping while in a channel (ADR-0030).
 pub type LinkListener = Arc<dyn Fn(Link) + Send + Sync>;
@@ -1432,7 +1432,7 @@ impl RoomHost for Host {
         }
     }
 
-    fn disconnected(&self, message: String) {
+    fn disconnected(&self, ended: Ended) {
         let (live, transitions, id) = (
             self.live.clone(),
             Arc::clone(&self.transitions),
@@ -1461,7 +1461,7 @@ impl RoomHost for Host {
                 live.announce(Vec::new());
                 live.announce_stream(false, None);
                 if let Some(listener) = &live.disconnect_listener {
-                    listener(message);
+                    listener(ended);
                 }
             }
             Engine {

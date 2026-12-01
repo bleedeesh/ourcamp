@@ -38,6 +38,14 @@ export interface LinkStatus {
   readonly reconnecting: boolean;
 }
 
+/** Why the voice session ended without us leaving (ADR-0087). */
+export interface VoiceEnded {
+  /** A sentence for the user. */
+  readonly message: string;
+  /** Only the connection gave out: the app may join the same channel again on its own. */
+  readonly retry: boolean;
+}
+
 export interface JoinRequest {
   readonly campId: string;
   readonly channelId: string;
@@ -81,9 +89,9 @@ export interface VoiceEngine {
   onParticipants(listener: (update: ParticipantsUpdate) => void): () => void;
   /**
    * The server ended the voice session (same person joined elsewhere, campfire closed,
-   * connection lost). `reason` is a sentence for the user. Returns an unsubscribe function.
+   * connection lost). Returns an unsubscribe function.
    */
-  onDisconnected(listener: (reason: string) => void): () => void;
+  onDisconnected(listener: (ended: VoiceEnded) => void): () => void;
   /** Connection quality and ping, on change, while in a channel. Returns an unsubscribe function. */
   onLink(listener: (link: LinkStatus) => void): () => void;
   /** Your own stream started or stopped, by whatever cause. Returns an unsubscribe function. */

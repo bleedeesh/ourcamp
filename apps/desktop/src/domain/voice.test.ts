@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FakeEngine, MemoryStorage } from "./test-support.ts";
 import type { Camp } from "./types.ts";
-import { VoiceController } from "./voice.ts";
+import { REJOIN_PAUSES_MS, VoiceController } from "./voice.ts";
 import { VolumeBook } from "./volume.ts";
 
 const member = (id: string) => ({
@@ -319,4 +319,128 @@ test("being forbidden to speak stops your stream; a snapshot without it does not
   voice.applyCampState(state(true));
   await Promise.resolve();
   assert.ok(engine.calls.includes("stopStream"));
+});
+
+/** Pauses the test releases by hand: each `next()` ends the oldest one. */
+function manualPauses() {
+  const waiting: { ms: number; done: () => void }[] = [];
+  const asked: number[] = [];
+  return {
+    asked,
+    wait: (ms: number) =>
+      new Promise<void>((done) => {
+        asked.push(ms);
+        waiting.push({ ms, done });
+      }),
+    /** Ends the oldest pause and lets the controller run until it waits again. */
+    async next() {
+      waiting.shift()?.done();
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    },
+  };
+}
+
+function setupRejoin() {
+  const engine = new FakeEngine();
+  const pauses = manualPauses();
+  const voice = new VoiceController(engine, new VolumeBook(new MemoryStorage()), camp, "me", pauses.wait);
+  voice.start();
+  return { engine, pauses, voice };
+}
+
+test("a lost connection keeps the channel and comes back after a pause (ADR-0087)", async () => {
+  const { engine, pauses, voice } = setupRejoin();
+  await voice.join("lobby");
+  engine.calls = [];
+
+  engine.disconnect("Связь с каналом потеряна — зайдите в него снова", true);
+  let s = voice.store.get();
+  assert.equal(s.channelId, "lobby", "still in the channel");
+  assert.equal(s.error, null, "nothing to read yet: we are coming back");
+  assert.equal(s.link?.reconnecting, true, "the panel says «Переподключение…»");
+  assert.deepEqual(engine.calls, [], "not at once: the first pause comes first");
+
+  await pauses.next();
+  assert.deepEqual(engine.calls, ["join:lobby"]);
+  s = voice.store.get();
+  assert.equal(s.channelId, "lobby");
+  assert.equal(s.link, null, "«Подключение…» until the new room measures itself");
+  assert.deepEqual(pauses.asked, [1000]);
+});
+
+test("failed attempts wait longer each time, then give up and say why", async () => {
+  const { engine, pauses, voice } = setupRejoin();
+  await voice.join("lobby");
+  engine.calls = [];
+  engine.disconnect("Связь с каналом потеряна — зайдите в него снова", true);
+
+  for (let i = 0; i < REJOIN_PAUSES_MS.length; i++) {
+    engine.failNext = true;
+    await pauses.next();
+  }
+  assert.deepEqual(pauses.asked, [...REJOIN_PAUSES_MS]);
+  assert.equal(engine.calls.filter((c) => c === "join:lobby").length, REJOIN_PAUSES_MS.length);
+  const s = voice.store.get();
+  assert.equal(s.channelId, null);
+  assert.equal(s.link, null);
+  assert.equal(s.error, "Связь с каналом потеряна — зайдите в него снова");
+});
+
+test("being sent away is final: no coming back", async () => {
+  const { engine, pauses, voice } = setupRejoin();
+  await voice.join("lobby");
+  engine.calls = [];
+  engine.disconnect("Вас убрали из канала", false);
+  assert.equal(voice.store.get().channelId, null);
+  assert.equal(voice.store.get().error, "Вас убрали из канала");
+  assert.deepEqual(pauses.asked, [], "no pause, no attempt");
+  assert.deepEqual(engine.calls, []);
+});
+
+test("leaving or going elsewhere while coming back stops the attempts", async () => {
+  const { engine, pauses, voice } = setupRejoin();
+  await voice.join("lobby");
+  engine.disconnect("Связь с каналом потеряна — зайдите в него снова", true);
+  await voice.leave();
+  engine.calls = [];
+  await pauses.next();
+  assert.deepEqual(engine.calls, [], "the user left: nobody joins behind their back");
+  assert.equal(voice.store.get().channelId, null);
+
+  await voice.join("lobby");
+  engine.disconnect("Связь с каналом потеряна — зайдите в него снова", true);
+  await voice.join("afk"); // e.g. moved by a moderator meanwhile
+  engine.calls = [];
+  await pauses.next();
+  assert.deepEqual(engine.calls, []);
+  assert.equal(voice.store.get().channelId, "afk");
+});
+
+test("a click on the same channel while coming back tries at once", async () => {
+  const { engine, pauses, voice } = setupRejoin();
+  await voice.join("lobby");
+  engine.disconnect("Связь с каналом потеряна — зайдите в него снова", true);
+  engine.calls = [];
+  await voice.join("lobby");
+  assert.deepEqual(engine.calls, ["join:lobby"]);
+  await pauses.next();
+  assert.deepEqual(engine.calls, ["join:lobby"], "the old loop stopped");
+  assert.equal(voice.store.get().channelId, "lobby");
+});
+
+test("a channel the camp removed meanwhile is not come back to", async () => {
+  const { engine, pauses, voice } = setupRejoin();
+  await voice.join("lobby");
+  engine.disconnect("Связь с каналом потеряна — зайдите в него снова", true);
+  voice.applyCampState({
+    name: camp.name,
+    channels: [{ id: "afk", name: "AFK", kind: "voice", afk: true }],
+    members: [{ userId: "me", name: "me", role: "member", silenced: false }],
+    presence: [],
+  });
+  engine.calls = [];
+  await pauses.next();
+  assert.deepEqual(engine.calls, []);
+  assert.equal(voice.store.get().channelId, null);
+  assert.equal(voice.store.get().error, "Канал удалён");
 });

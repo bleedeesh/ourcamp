@@ -7,16 +7,32 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::audio::engine::{Engine, Participants};
-use crate::voice::room::{Link, LinkQuality};
+use crate::voice::room::{Ended, Link, LinkQuality};
 
 /// Must match `PARTICIPANTS_EVENT` in `src/engine/tauri-engine.ts`.
 pub const PARTICIPANTS_EVENT: &str = "voice://participants";
-/// Must match `DISCONNECTED_EVENT` in `src/engine/tauri-engine.ts`. Payload: the reason.
+/// Must match `DISCONNECTED_EVENT` in `src/engine/tauri-engine.ts`. Payload: [`EndedDto`].
 pub const DISCONNECTED_EVENT: &str = "voice://disconnected";
 /// Must match `LINK_EVENT` in `src/engine/tauri-engine.ts` (ADR-0030).
 pub const LINK_EVENT: &str = "voice://link";
 /// Must match `STREAM_EVENT` in `src/engine/tauri-engine.ts` (ADR-0054).
 pub const STREAM_EVENT: &str = "voice://stream";
+
+/// `{ message, retry }`: why the room ended and whether the app comes back (ADR-0087).
+#[derive(Serialize, Clone)]
+struct EndedDto {
+    message: &'static str,
+    retry: bool,
+}
+
+impl From<Ended> for EndedDto {
+    fn from(ended: Ended) -> Self {
+        Self {
+            message: ended.message,
+            retry: ended.retry,
+        }
+    }
+}
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -94,8 +110,8 @@ pub fn forward(app: AppHandle, engine: &Engine) {
             eprintln!("[ourcamp] participants event: {e}");
         }
     }));
-    engine.set_disconnect_listener(Arc::new(move |reason| {
-        if let Err(e) = for_disconnects.emit(DISCONNECTED_EVENT, reason) {
+    engine.set_disconnect_listener(Arc::new(move |ended| {
+        if let Err(e) = for_disconnects.emit(DISCONNECTED_EVENT, EndedDto::from(ended)) {
             eprintln!("[ourcamp] disconnected event: {e}");
         }
     }));
