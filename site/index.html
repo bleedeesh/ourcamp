@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>OurCamp — voice chat for friends, on your own server</title>
-    <meta name="description" content="A compact voice chat app with servers you host yourself. No accounts, no central service: run a server, send friends a link." />
+    <title>OurCamp — voice chat and screen streaming for friends, on your own server</title>
+    <meta name="description" content="A compact voice chat app with screen streaming, on servers you host yourself. No accounts, no central service: run a server, send friends a link." />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="alternate" hreflang="ru" href="ru/" />
     <link rel="alternate" hreflang="en" href="./" />
@@ -16,6 +16,7 @@
       <header class="top">
         <a class="brand" href="./"><img src="icon.svg" alt="" />OurCamp</a>
         <nav>
+          <a class="hide-narrow" href="#streams">Streaming</a>
           <a class="hide-narrow" href="#start">Get started</a>
           <a class="hide-narrow" href="#server">Host a server</a>
           <a class="hide-narrow" href="https://github.com/bleedeesh/ourcamp">GitHub</a>
@@ -29,9 +30,9 @@
       <main>
         <div class="hero">
           <div>
-            <h1>Voice chat for friends,<br /><em>on your own server</em></h1>
+            <h1>Talk and stream with friends,<br /><em>on your own server</em></h1>
             <p class="lead">
-              A small, fast app for talking while you play or hang out. No accounts and no company in the middle: one of
+              A small, fast app for talking and showing your screen while you play or hang out. No accounts and no company in the middle: one of
               you runs a server, everyone else joins with a link.
             </p>
             <div class="actions">
@@ -49,7 +50,7 @@
               <div class="channel here">Lobby</div>
               <div class="person speaking"><i style="--c: #c27a4a"></i>Max</div>
               <div class="person"><i style="--c: #4a8fc2"></i>Lena</div>
-              <div class="person"><i style="--c: #6fb35a"></i>Bob <b>LIVE</b></div>
+              <div class="person"><i style="--c: #6fb35a"></i>Bob <b class="live">LIVE</b></div>
               <div class="channel">Ranked</div>
               <div class="person speaking"><i style="--c: #b95aa8"></i>Kate</div>
               <div class="person"><i style="--c: #c2b04a"></i>Tim</div>
@@ -58,6 +59,47 @@
             <div class="window-foot"><span></span><span></span><span></span></div>
           </div>
         </div>
+
+        <section id="streams" class="streams">
+          <div class="streams-text">
+            <h2>Stream your screen to friends</h2>
+            <p class="lead">
+              Show a game, a film or your desktop to everyone in the channel. Friends click <b class="live">LIVE</b> next to
+              your name and watch in their own window, while you all keep talking.
+            </p>
+            <ul class="points">
+              <li><b>Up to 1440p at 60 fps.</b> 720p, 1080p or 1440p at 30 or 60 fps; 1080p60 by default.</li>
+              <li>
+                <b>With sound.</b> A window streams only that app's sound. A whole screen streams everything except OurCamp,
+                so nobody hears the voice chat twice.
+              </li>
+              <li>
+                <b>Straight to each viewer.</b> The picture goes from your PC to every friend directly, not through the server.
+                One H.264 encoder on your side, on the graphics card when it has one, however many watch.
+              </li>
+              <li>
+                <b>Holds up on a weak connection.</b> A lighter stream (720p, 30 fps) is always ready: a viewer whose
+                internet struggles switches to it and back by itself; one who can't be reached directly gets it through the
+                server.
+              </li>
+              <li><b>Watch your way.</b> Its own window, full screen, and the stream's sound from 0 to 200 % apart from voices.</li>
+              <li>
+                <b>Fits the host's internet.</b> The server owner sets the upload speed, and the server lets in as many
+                streams at once as it carries.
+              </li>
+            </ul>
+            <p class="note">Streaming works on Windows 10/11.</p>
+          </div>
+
+          <div class="viewer" aria-hidden="true">
+            <div class="viewer-bar"><i style="--c: #6fb35a"></i>Bob <b class="live">LIVE</b><span>1080p · 60 fps</span></div>
+            <div class="viewer-picture">
+              <span class="sun"></span><span class="hill far"></span><span class="hill near"></span>
+              <span class="hud">3 watching</span>
+            </div>
+            <div class="viewer-foot">Stream sound <span class="slider"><span style="width: 62%"></span></span>125 %</div>
+          </div>
+        </section>
 
         <section id="features">
           <h2>What you get</h2>
@@ -76,7 +118,7 @@
             </div>
             <div class="card">
               <h3>Screen streaming</h3>
-              <p>A screen or a window up to 1440p with its sound, straight from the streamer to each viewer.</p>
+              <p>A screen or a window up to 1440p60 with its sound, straight to each viewer. <a href="#streams">More about streams</a></p>
             </div>
             <div class="card">
               <h3>Chat</h3>
