@@ -112,6 +112,11 @@ pub enum Command {
         /// Open (`true`) or invites only.
         open: bool,
     },
+    /// How much upload the owner gives the server (ADR-0091); `None` forgets it.
+    Upload {
+        /// Mbit/s.
+        mbps: Option<u32>,
+    },
 }
 
 /// What [`Command`]s answer: a sentence for the owner.
@@ -394,7 +399,26 @@ async fn run(control: &Control, command: Command) -> Result<String, String> {
             };
             done(m.set_open(open).await, text.into())
         }
+        Command::Upload { mbps } => {
+            let limit = oc_proto::stream_limit(mbps);
+            let text = match mbps {
+                Some(mbps) => format!("отдача {mbps} Мбит/с: {}", streams_at_once(limit)),
+                None => format!("отдача не указана: {}", streams_at_once(limit)),
+            };
+            done(m.set_upload(mbps).await, text)
+        }
     }
+}
+
+/// «до 1 стрима сразу», «до 4 стримов сразу» (ADR-0091).
+#[must_use]
+pub fn streams_at_once(limit: u32) -> String {
+    let word = if limit % 10 == 1 && limit % 100 != 11 {
+        "стрима"
+    } else {
+        "стримов"
+    };
+    format!("до {limit} {word} сразу")
 }
 
 async fn command(
@@ -568,7 +592,17 @@ mod tests {
             presence: Vec::new(),
             open: false,
             chats: std::collections::BTreeMap::new(),
+            upload_mbps: None,
         }
+    }
+
+    #[test]
+    fn streams_are_counted_in_russian() {
+        assert_eq!(streams_at_once(1), "до 1 стрима сразу");
+        assert_eq!(streams_at_once(2), "до 2 стримов сразу");
+        assert_eq!(streams_at_once(9), "до 9 стримов сразу");
+        assert_eq!(streams_at_once(11), "до 11 стримов сразу");
+        assert_eq!(streams_at_once(21), "до 21 стрима сразу");
     }
 
     #[test]

@@ -6,8 +6,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
-use oc_proto::{CampState, ChannelKind, Role};
-use oc_server::control::{role_name, Command, ControlClient};
+use oc_proto::{stream_limit, CampState, ChannelKind, Role};
+use oc_server::control::{role_name, streams_at_once, Command, ControlClient};
 
 pub const HELP: &str = "\
 Owner's commands — to the camp running in --data DIR:
@@ -21,6 +21,7 @@ Owner's commands — to the camp running in --data DIR:
   silence WHO / unsilence WHO     forbid speaking / allow it again
   move WHO CHANNEL                move someone in voice to a voice channel
   open / invite-only              anyone with the address may come in / invites only
+  upload MBIT / upload unset      upload you give the server, Mbit/s: sets the limit of streams
 WHO and CHANNEL: a name (any case) or an id from `status`.
 ";
 
@@ -37,6 +38,17 @@ fn role(word: &str) -> Result<Role, String> {
         "moderator" | "модератор" => Ok(Role::Moderator),
         "admin" | "админ" => Ok(Role::Admin),
         other => Err(format!("role {other}: member, moderator or admin")),
+    }
+}
+
+/// `100` → 100 Mbit/s; `unset` forgets it.
+fn upload(word: &str) -> Result<Option<u32>, String> {
+    if word == "unset" {
+        return Ok(None);
+    }
+    match word.parse::<u32>() {
+        Ok(mbps) if mbps > 0 => Ok(Some(mbps)),
+        _ => Err(format!("upload {word}: Mbit/s as a whole number, or unset")),
     }
 }
 
@@ -100,6 +112,9 @@ pub fn parse(words: &[String]) -> Result<Option<Owner>, String> {
         },
         Some("open") => Command::Open { open: true },
         Some("invite-only") => Command::Open { open: false },
+        Some("upload") => Command::Upload {
+            mbps: upload(&one(1, "MBIT or unset")?)?,
+        },
         _ => return Ok(None),
     };
     Ok(Some(Owner::Do(command)))
@@ -107,14 +122,19 @@ pub fn parse(words: &[String]) -> Result<Option<Owner>, String> {
 
 /// The camp as text for the terminal.
 fn describe(state: &CampState, link: &str) -> String {
+    let upload = state.upload_mbps.map_or_else(
+        || "отдача не указана".to_owned(),
+        |mbps| format!("отдача {mbps} Мбит/с"),
+    );
     let mut out = format!(
-        "«{}» · {}\nСсылка: {link}\n\nКаналы:\n",
+        "«{}» · {}\n{upload}: {}\nСсылка: {link}\n\nКаналы:\n",
         state.name,
         if state.open {
             "открытый"
         } else {
             "по приглашению"
-        }
+        },
+        streams_at_once(stream_limit(state.upload_mbps)),
     );
     for c in &state.channels {
         let kind = match (c.kind, c.afk) {
@@ -231,6 +251,8 @@ mod tests {
             }
         );
         assert_eq!(command("invite-only"), Command::Open { open: false });
+        assert_eq!(command("upload 100"), Command::Upload { mbps: Some(100) });
+        assert_eq!(command("upload unset"), Command::Upload { mbps: None });
     }
 
     #[test]
@@ -243,6 +265,10 @@ mod tests {
             .unwrap_err()
             .contains("add, rename or remove"));
         assert!(parse(&words("kick")).unwrap_err().contains("WHO"));
+        assert!(parse(&words("upload 0"))
+            .unwrap_err()
+            .contains("whole number"));
+        assert!(parse(&words("upload")).unwrap_err().contains("MBIT"));
         assert_eq!(parse(&words("serve")).unwrap(), None, "not a command word");
         assert_eq!(parse(&[]).unwrap(), None);
     }

@@ -182,6 +182,15 @@ impl Manager {
         self.change(move |s| Ok(s.set_open(open)?)).await
     }
 
+    /// Sets how much upload the owner gives the server, which sets the limit of streams
+    /// ([`oc_proto::stream_limit`], ADR-0091); `None` forgets it.
+    ///
+    /// # Errors
+    /// [`ManageError::Store`].
+    pub async fn set_upload(&self, mbps: Option<u32>) -> Result<(), ManageError> {
+        self.change(move |s| Ok(s.set_upload(mbps)?)).await
+    }
+
     /// Renames the camp.
     ///
     /// # Errors

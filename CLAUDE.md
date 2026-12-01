@@ -62,7 +62,9 @@
 - `apps/server` — окно сервера лагеря (Tauri, ADR-0023, `pnpm server:window`): `oc-server` в процессе,
   снимок `ServerStatus` (`src-tauri/src/status.rs`) → событие `server://status`; трей, крестик прячет окно.
   UI — `src/ui/App.tsx`, тексты в `src/status.ts` (тесты). Строка нагрузки — `Load` в снимке: байты из Prometheus
-  управляемого LiveKit на loopback (`livekit/traffic.rs`, `Running::traffic`), число стримов (ADR-0090). Вёрстка в браузере — `server-ui` (порт 5175).
+  управляемого LiveKit на loopback (`livekit/traffic.rs`, `Running::traffic`), число стримов (ADR-0090). Предел стримов —
+  из скорости отдачи хозяина (`UploadCard.tsx`, `oc_proto::stream_limit`, места — `oc-server/src/streams.rs`,
+  `POST /api/v1/streams` перед `stream_start`, ADR-0091). Вёрстка в браузере — `server-ui` (порт 5175).
 - `packages/ui` — общее для двух окон: токены темы, `base.css`, `Campfire.tsx`, `Icon.tsx` (Lucide), `clipboard.ts`, `useDragMove.tsx` (перетаскивание людей по каналам, ADR-0029), `Select.tsx` (свой список вместо `<select>`, ADR-0038),
   `tauri-events.ts` (исходниками, компилирует Vite приложения).
 - `apps/desktop/src` — `CampsController` (`domain/camps.ts`: пустое состояние, вход по ссылке,

@@ -1,7 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { crowd, headline, loadLine, nameProblem, plural, rate, STARTING, voice, type Member } from "./status.ts";
+import {
+  crowd,
+  demoStreamLimit,
+  headline,
+  loadLine,
+  nameProblem,
+  plural,
+  rate,
+  STARTING,
+  streamLimitText,
+  UPLOAD_CHOICES,
+  uploadEntries,
+  voice,
+  type Load,
+  type Member,
+} from "./status.ts";
+
+const UNSET: Load = { streams: 0, sentKbps: null, receivedKbps: null, uploadMbps: null, streamLimit: 2, uploadTight: false };
 
 const member = (name: string, campfire: string | null = null): Member => ({
   userId: name,
@@ -64,11 +81,32 @@ test("rates read as kbit/s, then Mbit/s with a decimal comma", () => {
 
 test("the load line says what is known and nothing else", () => {
   assert.equal(loadLine(null), null, "not running");
-  assert.equal(loadLine({ streams: 0, sentKbps: null, receivedKbps: null }), null, "nothing measured, no streams");
-  assert.equal(loadLine({ streams: 0, sentKbps: 72, receivedKbps: 64 }), "Отдаёт 72 кбит/с · принимает 64 кбит/с");
+  assert.equal(loadLine({ ...UNSET, streams: 0, sentKbps: null, receivedKbps: null }), null, "nothing measured, no streams");
+  assert.equal(loadLine({ ...UNSET, streams: 0, sentKbps: 72, receivedKbps: 64 }), "Отдаёт 72 кбит/с · принимает 64 кбит/с");
   assert.equal(
-    loadLine({ streams: 2, sentKbps: 3100, receivedKbps: 900 }),
+    loadLine({ ...UNSET, streams: 2, sentKbps: 3100, receivedKbps: 900 }),
     "Отдаёт 3,1 Мбит/с · принимает 900 кбит/с · 2 стрима",
   );
-  assert.equal(loadLine({ streams: 1, sentKbps: null, receivedKbps: null }), "1 стрим", "an outside LiveKit");
+  assert.equal(loadLine({ ...UNSET, streams: 1, sentKbps: null, receivedKbps: null }), "1 стрим", "an outside LiveKit");
+});
+
+test("the demo counts the stream limit as the camp does (oc_proto::stream_limit)", () => {
+  assert.deepEqual(
+    UPLOAD_CHOICES.map((mbps) => demoStreamLimit(mbps)),
+    [1, 1, 4, 9, 10, 10, 10],
+  );
+  assert.equal(demoStreamLimit(null), 2);
+});
+
+test("the upload list starts with not given, and the text says what it allows", () => {
+  assert.deepEqual(uploadEntries().slice(0, 2), [
+    { value: "unset", label: "Не указано" },
+    { value: "10", label: "10 Мбит/с" },
+  ]);
+  assert.match(streamLimitText(UNSET), /^Сейчас до 2 стримов сразу\. Укажите скорость/);
+  assert.match(
+    streamLimitText({ ...UNSET, uploadMbps: 100, streamLimit: 9 }),
+    /^100 Мбит\/с: до 9 стримов сразу, голосу оставлено 8 Мбит\/с\./,
+  );
+  assert.match(streamLimitText({ ...UNSET, uploadMbps: 20, streamLimit: 1 }), /до 1 стрима сразу/);
 });

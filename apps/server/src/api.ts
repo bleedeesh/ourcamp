@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { subscribe } from "@ourcamp/ui/tauri-events.ts";
 
 import type { AddressChoice, Reach } from "./address.ts";
-import { STARTING, type Channel, type Role, type ServerStatus } from "./status.ts";
+import { demoStreamLimit, STARTING, type Channel, type Role, type ServerStatus } from "./status.ts";
 
 /**
  * What the window asks of the camp (src-tauri/src/lib.rs, manage.rs). Changes resolve
@@ -20,6 +20,8 @@ export interface ServerApi {
   renameCamp(name: string): Promise<void>;
   /** Opens the camp to anyone with its address, or back to invites only (ADR-0040). */
   setOpen(open: boolean): Promise<void>;
+  /** Upload given to the server, Mbit/s; null forgets it (ADR-0091). */
+  setUpload(mbps: number | null): Promise<void>;
   setRole(userId: string, role: Role): Promise<void>;
   createChannel(name: string, kind: Channel["kind"]): Promise<void>;
   renameChannel(id: string, name: string): Promise<void>;
@@ -70,6 +72,10 @@ export class TauriServerApi implements ServerApi {
 
   setOpen(open: boolean): Promise<void> {
     return invoke("server_set_open", { open });
+  }
+
+  setUpload(mbps: number | null): Promise<void> {
+    return invoke("server_set_upload", { mbps });
   }
 
   setRole(userId: string, role: Role): Promise<void> {
@@ -219,7 +225,7 @@ export class DemoServerApi implements ServerApi {
       { userId: "u3", name: "Артём", role: "member", campfire: null, campfireId: null, micMuted: false, silenced: true, avatar: null },
     ],
     livekitPid: 18244,
-    load: { streams: 1, sentKbps: 1240, receivedKbps: 310 },
+    load: { streams: 1, sentKbps: 1240, receivedKbps: 310, uploadMbps: null, streamLimit: 2, uploadTight: false },
     reach: {
       choice: { kind: "auto" },
       options: [LAN, RADMIN],
@@ -271,6 +277,14 @@ export class DemoServerApi implements ServerApi {
 
   setOpen(open: boolean): Promise<void> {
     return this.#change({ ...this.#status, open });
+  }
+
+  setUpload(mbps: number | null): Promise<void> {
+    const load = this.#status.load;
+    if (load === null) return Promise.resolve();
+    const streamLimit = demoStreamLimit(mbps);
+    const uploadTight = mbps !== null && Math.floor(mbps / 5) * 4 < 16;
+    return this.#change({ ...this.#status, load: { ...load, uploadMbps: mbps, streamLimit, uploadTight } });
   }
 
   setRole(userId: string, role: Role): Promise<void> {

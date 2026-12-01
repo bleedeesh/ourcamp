@@ -46,6 +46,12 @@ pub struct Load {
     /// with a LiveKit not of the camp's own (`external`).
     pub sent_kbps: Option<u32>,
     pub received_kbps: Option<u32>,
+    /// Upload the owner gives the server, Mbit/s (ADR-0091); `None` until they say.
+    pub upload_mbps: Option<u32>,
+    /// Streams at once it allows ([`oc_proto::stream_limit`]).
+    pub stream_limit: u32,
+    /// Too little upload for a stream beside voice: the window warns.
+    pub upload_tight: bool,
 }
 
 impl Load {
@@ -61,6 +67,9 @@ impl Load {
             streams: u32::try_from(streams).unwrap_or(u32::MAX),
             sent_kbps: traffic.map(|t| kbps(t.sent_bps)),
             received_kbps: traffic.map(|t| kbps(t.received_bps)),
+            upload_mbps: state.upload_mbps,
+            stream_limit: oc_proto::stream_limit(state.upload_mbps),
+            upload_tight: oc_proto::upload_is_tight(state.upload_mbps),
         }
     }
 }
@@ -251,7 +260,10 @@ mod tests {
             Some(Load {
                 streams: 0,
                 sent_kbps: None,
-                received_kbps: None
+                received_kbps: None,
+                upload_mbps: None,
+                stream_limit: 2,
+                upload_tight: false,
             }),
             "not measured yet"
         );
@@ -281,6 +293,7 @@ mod tests {
             }],
             open: false,
             chats: std::collections::BTreeMap::new(),
+            upload_mbps: None,
         };
         let status = snapshot(&base(), &state, None, None);
         let names: Vec<_> = status.members.iter().map(|m| m.name.as_str()).collect();
@@ -314,6 +327,7 @@ mod tests {
                     members: vec![present("u3", true)],
                 },
             ],
+            upload_mbps: Some(10),
             ..CampState::default()
         };
         let traffic = Traffic {
@@ -325,7 +339,10 @@ mod tests {
             Some(Load {
                 streams: 2,
                 sent_kbps: Some(1235),
-                received_kbps: Some(1)
+                received_kbps: Some(1),
+                upload_mbps: Some(10),
+                stream_limit: 1,
+                upload_tight: true,
             })
         );
     }

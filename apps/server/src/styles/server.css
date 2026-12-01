@@ -817,3 +817,10 @@
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
+
+/* «Сколько интернета отдать серверу» (ADR-0091): a card of its own, no divider on top. */
+.upload {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

@@ -99,6 +99,7 @@ fn snapshot(store: &Store, rooms: &HashMap<String, Vec<Participant>>) -> StoreRe
         presence,
         open: camp.open,
         chats: store.latest_messages()?,
+        upload_mbps: camp.upload_mbps,
     })
 }
 

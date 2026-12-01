@@ -23,6 +23,7 @@ import { APP_VERSION } from "@ourcamp/ui/version.ts";
 import { FriendsLink } from "./FriendsLink.tsx";
 import { MemberAvatar } from "./MemberAvatar.tsx";
 import { MemberMenu, type MenuAt } from "./MemberMenu.tsx";
+import { UploadCard } from "./UploadCard.tsx";
 
 function TitleBar() {
   const win = () => (isTauri() ? getCurrentWindow() : null);
@@ -249,6 +250,8 @@ export function App({ api }: { api: ServerApi }) {
                 api={api}
               />
             )}
+
+            {status.load !== null && <UploadCard load={status.load} api={api} />}
 
             <Channels
               channels={status.channels}
