@@ -23,6 +23,15 @@
   background: var(--bg-0);
 }
 
+/* At the foot of the list, small: which version this is. */
+.settings-nav__version {
+  margin: auto 0 0;
+  padding: 0 10px;
+  font-size: 11px;
+  color: var(--text-faint);
+  user-select: text;
+}
+
 .settings-nav__tab {
   height: 40px;
   padding: 0 10px;

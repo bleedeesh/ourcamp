@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Icon } from "@ourcamp/ui/Icon.tsx";
 import type { IconName } from "@ourcamp/ui/Icon.tsx";
+import { APP_VERSION } from "@ourcamp/ui/version.ts";
 import { canSaveName, MAX_NAME_CHARS, nameProblem } from "../../domain/settings.ts";
 import type { CampApi } from "../../engine/camp-api.ts";
 import { DemoCampApi } from "../../engine/demo-camp-api.ts";
@@ -147,6 +148,7 @@ export function SettingsApp() {
               {t.title}
             </button>
           ))}
+          <p className="settings-nav__version">OurCamp {APP_VERSION}</p>
         </nav>
         <main className="settings-app__body">
           {tab === "profile" && <ProfileTab api={api} />}
