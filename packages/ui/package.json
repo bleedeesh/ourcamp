@@ -1,6 +1,7 @@
 {
   "name": "@ourcamp/ui",
   "private": true,
+  "license": "AGPL-3.0-only",
   "version": "0.1.0",
   "type": "module",
   "description": "Theme and pieces shared by the client and the server window (ADR-0023). Shipped as source: each app's Vite compiles it.",
