@@ -11,6 +11,7 @@
 mod address;
 mod manage;
 mod status;
+mod updates;
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -364,6 +365,8 @@ pub fn run() {
             });
             tauri::async_runtime::spawn(Arc::clone(&host).start(app.handle().clone()));
             app.manage(host);
+            let updates = updates::start(app);
+            app.manage(updates);
             tray(app)?;
             Ok(())
         })
@@ -390,6 +393,8 @@ pub fn run() {
             manage::server_move_member,
             manage::server_set_silenced,
             manage::server_avatar,
+            updates::update_status,
+            updates::update_install,
         ])
         .build(tauri::generate_context!())
         .expect("Tauri could not start");

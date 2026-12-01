@@ -1,5 +1,6 @@
-//! Which addresses a preview may reach (ADR-0077): the open internet only. A page must not be
-//! able to send the app to a router's admin page and have the answer posted in a chat.
+//! Which addresses a fetch may reach: the open internet only. A page must not be able to send
+//! the app to a router's admin page and have the answer posted in a chat (ADR-0077), nor an
+//! update come from the local network (ADR-0082).
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 

@@ -24,6 +24,7 @@ tauri-plugin-clipboard-manager = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 oc-server = { path = "../../../crates/oc-server" }
+oc-update = { path = "../../../crates/oc-update" }
 oc-proto = { path = "../../../crates/oc-proto" }
 oc-invite = { path = "../../../crates/oc-invite" }
 tokio = { version = "1", features = ["sync"] }

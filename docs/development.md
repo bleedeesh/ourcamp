@@ -398,9 +398,11 @@ pnpm server kick Боб
 | `pnpm server:docker` | то же, но с LiveKit из `pnpm livekit` |
 | `pnpm server:window` | окно сервера лагеря (Tauri), лагерь в папке данных приложения |
 | `pnpm dev` | клиент в режиме разработки (горячая перезагрузка UI) |
-| `pnpm test` | тесты фронтенда (`node --test`) и Rust (`cargo test`) |
+| `pnpm test` | тесты фронтенда и `dev/` (`node --test`) и Rust (`cargo test`) |
 | `pnpm typecheck` | проверка типов TypeScript |
 | `pnpm lint:rust` | clippy (pedantic, warnings = errors) + rustfmt |
+| `pnpm installers` | установщики Windows в `target/pack`; с `OC_UPDATE_KEY=<ключ>` ещё и подписанный `latest.json` (ADR-0082) |
+| `pnpm update-key <путь вне проекта>` | один раз: ключ подписи обновлений, открытая часть — в `crates/oc-update/update-key.pub` |
 | `pnpm slim` | ужать `target`: кэши, release, установщики (`--all` — всё, кроме `camp-data`) |
 | `pnpm --filter @ourcamp/desktop dev` | только UI в браузере, без звука (демо-движок) |
 | `pnpm --filter @ourcamp/desktop tauri build` | установщик (`.msi`/`.exe`) |

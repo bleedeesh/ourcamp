@@ -1,0 +1,22 @@
+[package]
+name = "oc-update"
+version = "0.1.0"
+description = "Updates of the apps: a signed list on GitHub Releases, the installer checked before it runs."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+oc-web = { path = "../oc-web" }
+ring = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["fs", "io-util", "rt", "time"] }
+
+[dev-dependencies]
+oc-tls = { path = "../oc-tls" }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread"] }
+
+[lints]
+workspace = true

@@ -247,3 +247,40 @@ button[aria-disabled="true"] {
   min-height: 30px;
   font-size: 13px;
 }
+
+/* ---------- A new version (ADR-0082): one line under the title bar ---------- */
+
+.update-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 10px 0;
+  padding: 8px 8px 8px 12px;
+  border-radius: var(--radius-m);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.update-bar__text {
+  flex: 1;
+  min-width: 0;
+}
+
+.update-bar__action {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.update-bar__action:hover {
+  filter: brightness(1.08);
+}

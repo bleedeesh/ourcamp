@@ -3863,15 +3863,10 @@ version = "0.1.0"
 name = "oc-link-preview"
 version = "0.1.0"
 dependencies = [
- "bytes",
- "http-body-util",
- "hyper",
- "hyper-util",
  "oc-proto",
  "oc-tls",
+ "oc-web",
  "tokio",
- "tokio-rustls",
- "url",
 ]
 
 [[package]]
@@ -3922,6 +3917,32 @@ dependencies = [
  "ring",
  "rustls",
  "rustls-native-certs",
+]
+
+[[package]]
+name = "oc-update"
+version = "0.1.0"
+dependencies = [
+ "oc-tls",
+ "oc-web",
+ "ring",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "oc-web"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "oc-tls",
+ "tokio",
+ "tokio-rustls",
+ "url",
 ]
 
 [[package]]
@@ -4021,6 +4042,7 @@ dependencies = [
  "oc-link-preview",
  "oc-proto",
  "oc-server",
+ "oc-update",
  "raw-window-handle",
  "serde",
  "serde_json",
@@ -4040,6 +4062,7 @@ dependencies = [
  "oc-invite",
  "oc-proto",
  "oc-server",
+ "oc-update",
  "serde",
  "serde_json",
  "tauri",
