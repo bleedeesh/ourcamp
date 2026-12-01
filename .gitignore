@@ -13,3 +13,7 @@ target/
 dev/bin/
 # Its copy for the server's installer (`pnpm installers`).
 apps/server/src-tauri/binaries/
+
+# Private keys never go in: the repository is public (update key — ADR-0082, 0084).
+*.pem
+*.key

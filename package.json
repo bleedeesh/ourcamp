@@ -16,6 +16,7 @@
     "server:pack": "node dev/pack-server.ts",
     "installers": "node dev/pack-installers.ts",
     "update-key": "node dev/update-key.ts",
+    "release:version": "node dev/release-version.ts",
     "test": "pnpm -r test && node --experimental-strip-types --test \"dev/**/*.test.ts\" && cargo test",
     "typecheck": "pnpm -r typecheck",
     "slim": "sh dev/slim.sh",

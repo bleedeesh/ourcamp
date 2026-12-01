@@ -401,8 +401,10 @@ pnpm server kick Боб
 | `pnpm test` | тесты фронтенда и `dev/` (`node --test`) и Rust (`cargo test`) |
 | `pnpm typecheck` | проверка типов TypeScript |
 | `pnpm lint:rust` | clippy (pedantic, warnings = errors) + rustfmt |
-| `pnpm installers` | установщики Windows в `target/pack`; с `OC_UPDATE_KEY=<ключ>` ещё и подписанный `latest.json` (ADR-0082) |
+| `pnpm installers` | установщики Windows и их `.sha256` в `target/pack`; `latest.json` подписывается отдельно (ADR-0084) |
+| `OC_UPDATE_KEY=<ключ> node dev/sign-release.ts target/pack 0.2.0` | подписать `latest.json` вне CI — запасной путь, ключ со съёмного носителя (ADR-0084) |
 | `pnpm update-key <путь вне проекта>` | один раз: ключ подписи обновлений, открытая часть — в `crates/oc-update/update-key.pub` |
+| `pnpm release:version set 0.2.0` | версия выпуска во всех семи файлах; `check v0.2.0` — сверка (CI, ADR-0083) |
 | `pnpm slim` | ужать `target`: кэши, release, установщики (`--all` — всё, кроме `camp-data`) |
 | `pnpm --filter @ourcamp/desktop dev` | только UI в браузере, без звука (демо-движок) |
 | `pnpm --filter @ourcamp/desktop tauri build` | установщик (`.msi`/`.exe`) |

@@ -8,7 +8,7 @@
 
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { publicKeyHex } from "./update-manifest.ts";
 
@@ -24,6 +24,7 @@ function main(): void {
   if (!fromRoot.startsWith("..") && !isAbsolute(fromRoot)) {
     throw new Error("the private key must not be inside the project: it would be one `git add` from GitHub");
   }
+  if (!existsSync(dirname(privatePath))) throw new Error(`no folder ${dirname(privatePath)}: create it or pick another`);
   if (existsSync(privatePath)) throw new Error(`${privatePath} exists: not overwritten`);
   if (readFileSync(publicPath, "utf8").trim() !== "") {
     throw new Error("update-key.pub already has a key: installed copies trust it, it is not replaced");
@@ -33,7 +34,7 @@ function main(): void {
   // `wx`: fails rather than replaces, should the file appear in between.
   writeFileSync(privatePath, privateKey.export({ format: "pem", type: "pkcs8" }), { flag: "wx", mode: 0o600 });
   writeFileSync(publicPath, `${publicKeyHex(privateKey)}\n`);
-  console.log(`private key: ${privatePath}  (keep it and a copy; put it into GitHub secrets for CI)`);
+  console.log(`private key: ${privatePath}  (keep it and a copy; its text is the secret OC_UPDATE_KEY of the environment "release", ADR-0084)`);
   console.log(`public key:  ${publicPath}  (commit it)`);
 }
 

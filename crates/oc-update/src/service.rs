@@ -140,17 +140,18 @@ impl Service {
     /// # Panics
     /// If the lock was poisoned by a panic elsewhere.
     pub async fn install(&self) -> Result<(), String> {
+        // Checked and taken under one lock: a second click must not start a second download
+        // into the same file.
         let update = {
-            let state = self.state.lock().unwrap();
+            let mut state = self.state.lock().unwrap();
             if state.0.progress.is_some() || state.0.installing {
                 return Err("Обновление уже скачивается".into());
             }
-            state.1.clone().ok_or("Обновлений нет")?
+            let update = state.1.clone().ok_or("Обновлений нет")?;
+            state.0.progress = Some(0.0);
+            update
         };
-        self.change(|s| {
-            s.progress = Some(0.0);
-            s.error = None;
-        });
+        self.change(|s| s.error = None);
         let result = self.download_and_run(&update).await;
         self.change(|s| {
             s.progress = None;

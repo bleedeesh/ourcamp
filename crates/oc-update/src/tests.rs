@@ -135,6 +135,8 @@ fn hex_goes_both_ways() {
     assert_eq!(from_hex("000fff"), Some(vec![0, 15, 255]));
     assert_eq!(from_hex("abc"), None);
     assert_eq!(from_hex("zz"), None);
+    assert_eq!(from_hex("+a"), None);
+    assert_eq!(from_hex("-1"), None);
 }
 
 /// What `dev/pack-installers.ts` signs with Node's Ed25519, this side accepts: the two

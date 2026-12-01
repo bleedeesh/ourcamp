@@ -285,10 +285,17 @@ impl Updater {
         let name = format!("ourcamp-{}-{}-setup.exe", update.app.key(), update.version);
         let path = dir.join(&name);
         let part = dir.join(format!("{name}.part"));
+        // Left by a try that was cut off.
+        let _ = tokio::fs::remove_file(&part).await;
         let result = self.fetch_to(update, &part, &mut progress).await;
         match result {
             Ok(()) => {
                 tokio::fs::rename(&part, &path).await?;
+                // What runs is the file, not the stream: hashed again as it lies on disk.
+                if file_sha256(&path).await? != update.sha256 {
+                    let _ = tokio::fs::remove_file(&path).await;
+                    return Err(UpdateError::Mismatch);
+                }
                 Ok(path)
             }
             Err(e) => {
@@ -314,7 +321,12 @@ impl Updater {
         if self.https_only && answer.url.scheme() != "https" {
             return Err(UpdateError::Mismatch);
         }
-        let mut file = tokio::fs::File::create(part).await?;
+        // A new file only: never one somebody else is still writing.
+        let mut file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(part)
+            .await?;
         let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
         let mut done = 0u64;
         while let Some(chunk) = tokio::time::timeout(STALL_TIMEOUT, answer.chunk())
@@ -351,6 +363,20 @@ pub fn install(installer: &Path) -> io::Result<()> {
         .map(drop)
 }
 
+async fn file_sha256(path: &Path) -> io::Result<String> {
+    use tokio::io::AsyncReadExt;
+    let mut file = tokio::fs::File::open(path).await?;
+    let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut buffer = vec![0; 1 << 16];
+    loop {
+        let read = file.read(&mut buffer).await?;
+        if read == 0 {
+            return Ok(hex(digest.finish().as_ref()));
+        }
+        digest.update(&buffer[..read]);
+    }
+}
+
 fn hex(bytes: &[u8]) -> String {
     use fmt::Write;
     bytes.iter().fold(String::new(), |mut s, b| {
@@ -360,7 +386,8 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn from_hex(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) {
+    // `from_str_radix` alone would take "+a" for 0x0a: one value, one spelling.
+    if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     (0..text.len())
