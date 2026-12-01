@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OurCamp — voice chat for friends, on your own server</title>
+    <meta name="description" content="A compact voice chat app with servers you host yourself. No accounts, no central service: run a server, send friends a link." />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="alternate" hreflang="ru" href="ru/" />
+    <link rel="alternate" hreflang="en" href="./" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="page.js"></script>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <a class="brand" href="./"><img src="icon.svg" alt="" />OurCamp</a>
+        <nav>
+          <a class="hide-narrow" href="#start">Get started</a>
+          <a class="hide-narrow" href="#server">Host a server</a>
+          <a class="hide-narrow" href="https://github.com/bleedeesh/ourcamp">GitHub</a>
+          <span class="langs">
+            <a href="./" data-lang="en" aria-current="true">EN</a>
+            <a href="ru/" data-lang="ru" hreflang="ru">RU</a>
+          </span>
+        </nav>
+      </header>
+
+      <main>
+        <div class="hero">
+          <div>
+            <h1>Voice chat for friends,<br /><em>on your own server</em></h1>
+            <p class="lead">
+              A small, fast app for talking while you play or hang out. No accounts and no company in the middle: one of
+              you runs a server, everyone else joins with a link.
+            </p>
+            <div class="actions">
+              <a class="button" data-download="app" href="https://github.com/bleedeesh/ourcamp/releases/latest">
+                Download for Windows <small data-size="app"></small>
+              </a>
+              <span class="note">Windows 10/11 · free and open source · <span data-version></span></span>
+            </div>
+          </div>
+
+          <div class="window" aria-hidden="true">
+            <div class="window-bar"><img src="icon.svg" alt="" />Friday night</div>
+            <div class="window-body">
+              <div class="channel here">Lobby</div>
+              <div class="person speaking"><i style="--c: #c27a4a"></i>Max</div>
+              <div class="person"><i style="--c: #4a8fc2"></i>Lena</div>
+              <div class="person"><i style="--c: #6fb35a"></i>Bob <b>LIVE</b></div>
+              <div class="channel">Ranked</div>
+              <div class="person speaking"><i style="--c: #b95aa8"></i>Kate</div>
+              <div class="person"><i style="--c: #c2b04a"></i>Tim</div>
+              <div class="channel">AFK</div>
+            </div>
+            <div class="window-foot"><span></span><span></span><span></span></div>
+          </div>
+        </div>
+
+        <section id="features">
+          <h2>What you get</h2>
+          <div class="grid">
+            <div class="card">
+              <h3>One small window</h3>
+              <p>Voice channels and who is in them, at a glance. Chat, streams and settings open in their own windows.</p>
+            </div>
+            <div class="card">
+              <h3>Clear sound</h3>
+              <p>Opus at 48 kHz, echo cancellation and DeepFilterNet noise suppression: keyboards and fans stay out.</p>
+            </div>
+            <div class="card">
+              <h3>Volume per person</h3>
+              <p>Turn anyone from 0 to 200 %, and a stream's sound separately. It follows them across servers.</p>
+            </div>
+            <div class="card">
+              <h3>Screen streaming</h3>
+              <p>A screen or a window up to 1440p with its sound, straight from the streamer to each viewer.</p>
+            </div>
+            <div class="card">
+              <h3>Chat</h3>
+              <p>Text channels with photos, GIFs and link previews, kept on your server.</p>
+            </div>
+            <div class="card">
+              <h3>Yours to run</h3>
+              <p>Roles, channels and moderation live in the server window. No sign-up: you are a key on your device.</p>
+            </div>
+          </div>
+        </section>
+
+        <section id="start">
+          <h2>Get started</h2>
+          <div class="grid steps">
+            <div class="card">
+              <h3>Install the app</h3>
+              <p>
+                <a data-download="app" href="https://github.com/bleedeesh/ourcamp/releases/latest">Download OurCamp</a>
+                and run the installer. It updates itself when you click.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Get a link</h3>
+              <p>One of you <a href="#server">hosts a server</a> and copies the friends link: <code>ourcamp://…</code></p>
+            </div>
+            <div class="card">
+              <h3>Join</h3>
+              <p>Open the link, or paste it into the app. Pick a name and you are in the channel.</p>
+            </div>
+          </div>
+        </section>
+
+        <section id="server">
+          <h2>Host a server</h2>
+          <div class="grid two">
+            <div class="card">
+              <h3>Windows</h3>
+              <ol>
+                <li>
+                  Install
+                  <a data-download="serverWindows" href="https://github.com/bleedeesh/ourcamp/releases/latest">OurCamp Server</a>
+                  and open it.
+                </li>
+                <li>
+                  Pick how friends reach you: the same network, a VPN such as Radmin VPN, the internet through your router,
+                  or your own domain.
+                </li>
+                <li>Copy the friends link and send it.</li>
+              </ol>
+              <p style="margin-top: 12px">
+                Roles, channels, your upload speed (it decides how many streams fit at once) and the current load are in the
+                same window. Closing it keeps the server running in the tray.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Linux (VPS or home server)</h3>
+              <p>A single archive with systemd service; runs on any x86-64 or arm64 distribution.</p>
+              <div class="code">
+                <button data-copy type="button"><span class="idle">Copy</span><span class="done">Copied</span></button>
+                <pre><code>tar xzf OurCamp-Server-*-linux-*.tar.gz
+cd OurCamp-Server-*/
+sudo ./install.sh --host YOUR-DOMAIN-OR-IP
+sudo ourcamp status   <span class="c"># the friends link</span></code></pre>
+              </div>
+              <p style="margin-top: 12px">
+                Open <strong>TCP 7780</strong>, <strong>TCP 7881</strong> and <strong>UDP 7882</strong>. A Let's Encrypt
+                certificate, backups and all commands:
+                <a href="https://github.com/bleedeesh/ourcamp/blob/main/packaging/linux/README.txt">the server guide</a>
+                (in Russian), or <code>ourcamp --help</code>.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section id="download">
+          <h2>Downloads <span class="note" data-version></span></h2>
+          <div class="files">
+            <a class="file" data-download="app" href="https://github.com/bleedeesh/ourcamp/releases/latest">
+              <div><strong>OurCamp</strong><br /><span>The app · Windows 10/11, x64</span></div>
+              <span class="size" data-size="app"></span>
+            </a>
+            <a class="file" data-download="serverWindows" href="https://github.com/bleedeesh/ourcamp/releases/latest">
+              <div><strong>OurCamp Server</strong><br /><span>Server with a window · Windows 10/11, x64</span></div>
+              <span class="size" data-size="serverWindows"></span>
+            </a>
+            <a class="file" data-download="serverLinuxX64" href="https://github.com/bleedeesh/ourcamp/releases/latest">
+              <div><strong>OurCamp Server for Linux</strong><br /><span>Headless, systemd · x86-64</span></div>
+              <span class="size" data-size="serverLinuxX64"></span>
+            </a>
+            <a class="file" data-download="serverLinuxArm64" href="https://github.com/bleedeesh/ourcamp/releases/latest">
+              <div><strong>OurCamp Server for Linux</strong><br /><span>Headless, systemd · arm64 (Raspberry Pi 4/5, ARM VPS)</span></div>
+              <span class="size" data-size="serverLinuxArm64"></span>
+            </a>
+          </div>
+          <p class="note">
+            All versions and what changed:
+            <a href="https://github.com/bleedeesh/ourcamp/releases">releases on GitHub</a>.
+          </p>
+        </section>
+
+        <section id="faq">
+          <h2>Questions</h2>
+          <details>
+            <summary>Windows says “Windows protected your PC”</summary>
+            <p>
+              The installer is not signed with a paid certificate yet, so SmartScreen does not know it. Click
+              <kbd>More info</kbd> → <kbd>Run anyway</kbd>. The code and the build are public: every release is built by
+              GitHub Actions from this repository.
+            </p>
+          </details>
+          <details>
+            <summary>Is it free?</summary>
+            <p>Yes. OurCamp is open source under AGPL-3.0, and there is no paid version or service behind it.</p>
+          </details>
+          <details>
+            <summary>Do my friends need the same network or a VPN?</summary>
+            <p>
+              No, any of these works: the same home network, a VPN such as Radmin VPN, your public IP through the router
+              (the server window opens the ports with UPnP when the router allows it), or a VPS with a domain. The server
+              window tells you which addresses friends can use.
+            </p>
+          </details>
+          <details>
+            <summary>Who can hear us?</summary>
+            <p>
+              Voice goes through the server you join and is encrypted on the way, but not end to end: whoever runs the
+              server could listen. Join servers of people you trust, or host your own.
+            </p>
+          </details>
+          <details>
+            <summary>macOS or the Linux app?</summary>
+            <p>Not yet. The app is Windows-only for now; macOS is planned. The server already runs on Linux.</p>
+          </details>
+        </section>
+      </main>
+
+      <footer>
+        <span>OurCamp · <a href="https://github.com/bleedeesh/ourcamp/blob/main/LICENSE">AGPL-3.0</a></span>
+        <a href="https://github.com/bleedeesh/ourcamp">Source code</a>
+        <a href="https://github.com/bleedeesh/ourcamp/issues">Report a bug</a>
+        <a href="https://github.com/bleedeesh/ourcamp/blob/main/SECURITY.md">Security</a>
+        <a href="ru/" data-lang="ru" hreflang="ru">Русский</a>
+      </footer>
+    </div>
+  </body>
+</html>

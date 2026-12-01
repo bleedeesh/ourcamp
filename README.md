@@ -8,6 +8,7 @@
 
 No accounts, no central service: you run the server, your friends join with a link.
 
+[Website](https://bleedeesh.github.io/ourcamp/) ·
 [Download](https://github.com/bleedeesh/ourcamp/releases/latest) ·
 [Host a server](#host-a-server) ·
 [Build from source](#build-from-source) ·

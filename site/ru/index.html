@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OurCamp — голосовой чат для друзей на своём сервере</title>
+    <meta name="description" content="Компактный голосовой чат со своими серверами. Без аккаунтов и центрального сервиса: поднимите сервер и отправьте друзьям ссылку." />
+    <link rel="icon" href="../icon.svg" type="image/svg+xml" />
+    <link rel="alternate" hreflang="en" href="../" />
+    <link rel="alternate" hreflang="ru" href="./" />
+    <link rel="stylesheet" href="../style.css" />
+    <script type="module" src="../page.js"></script>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <a class="brand" href="./"><img src="../icon.svg" alt="" />OurCamp</a>
+        <nav>
+          <a class="hide-narrow" href="#start">Как начать</a>
+          <a class="hide-narrow" href="#server">Свой сервер</a>
+          <a class="hide-narrow" href="https://github.com/bleedeesh/ourcamp">GitHub</a>
+          <span class="langs">
+            <a href="../" data-lang="en" hreflang="en">EN</a>
+            <a href="./" data-lang="ru" aria-current="true">RU</a>
+          </span>
+        </nav>
+      </header>
+
+      <main>
+        <div class="hero">
+          <div>
+            <h1>Голосовой чат для друзей<br /><em>на своём сервере</em></h1>
+            <p class="lead">
+              Маленькое быстрое приложение, чтобы говорить во время игры или просто так. Без аккаунтов и компаний
+              посередине: один поднимает сервер, остальные заходят по ссылке.
+            </p>
+            <div class="actions">
+              <a class="button" data-download="app" href="https://github.com/bleedeesh/ourcamp/releases/latest">
+                Скачать для Windows <small data-size="app"></small>
+              </a>
+              <span class="note">Windows 10/11 · бесплатно, открытый код · <span data-version></span></span>
+            </div>
+          </div>
+
+          <div class="window" aria-hidden="true">
+            <div class="window-bar"><img src="../icon.svg" alt="" />Пятничный вечер</div>
+            <div class="window-body">
+              <div class="channel here">Общий</div>
+              <div class="person speaking"><i style="--c: #c27a4a"></i>Макс</div>
+              <div class="person"><i style="--c: #4a8fc2"></i>Лена</div>
+              <div class="person"><i style="--c: #6fb35a"></i>Боб <b>LIVE</b></div>
+              <div class="channel">Катка</div>
+              <div class="person speaking"><i style="--c: #b95aa8"></i>Катя</div>
+              <div class="person"><i style="--c: #c2b04a"></i>Тимур</div>
+              <div class="channel">AFK</div>
+            </div>
+            <div class="window-foot"><span></span><span></span><span></span></div>
+          </div>
+        </div>
+
+        <section id="features">
+          <h2>Что внутри</h2>
+          <div class="grid">
+            <div class="card">
+              <h3>Одно маленькое окно</h3>
+              <p>Голосовые каналы и кто в них — сразу видно. Чат, стримы и настройки открываются своими окнами.</p>
+            </div>
+            <div class="card">
+              <h3>Чистый звук</h3>
+              <p>Opus 48 кГц, эхоподавление и шумодав DeepFilterNet: клавиатура и вентилятор остаются у вас.</p>
+            </div>
+            <div class="card">
+              <h3>Громкость каждого</h3>
+              <p>Любого человека — от 0 до 200 %, звук стрима — отдельно. Настройка идёт за человеком на все серверы.</p>
+            </div>
+            <div class="card">
+              <h3>Стрим экрана</h3>
+              <p>Экран или окно до 1440p со звуком, напрямую от стримера каждому зрителю.</p>
+            </div>
+            <div class="card">
+              <h3>Чат</h3>
+              <p>Текстовые каналы с фото, GIF и карточками ссылок. Хранится на вашем сервере.</p>
+            </div>
+            <div class="card">
+              <h3>Всё под вашим управлением</h3>
+              <p>Роли, каналы и модерация — в окне сервера. Регистрации нет: вы — это ключ на вашем устройстве.</p>
+            </div>
+          </div>
+        </section>
+
+        <section id="start">
+          <h2>Как начать</h2>
+          <div class="grid steps">
+            <div class="card">
+              <h3>Установите</h3>
+              <p>
+                <a data-download="app" href="https://github.com/bleedeesh/ourcamp/releases/latest">Скачайте OurCamp</a> и
+                запустите установщик. Дальше приложение обновляется само — по кнопке.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Получите ссылку</h3>
+              <p>Кто-то из вас <a href="#server">поднимает сервер</a> и копирует ссылку для друзей: <code>ourcamp://…</code></p>
+            </div>
+            <div class="card">
+              <h3>Заходите</h3>
+              <p>Откройте ссылку или вставьте её в приложение. Имя — и вы в канале.</p>
+            </div>
+          </div>
+        </section>
+
+        <section id="server">
+          <h2>Свой сервер</h2>
+          <div class="grid two">
+            <div class="card">
+              <h3>Windows</h3>
+              <ol>
+                <li>
+                  Установите и откройте
+                  <a data-download="serverWindows" href="https://github.com/bleedeesh/ourcamp/releases/latest">OurCamp Server</a>.
+                </li>
+                <li>
+                  Выберите, как друзья до вас достучатся: та же сеть, VPN вроде Radmin VPN, интернет через роутер или свой
+                  домен.
+                </li>
+                <li>Скопируйте ссылку для друзей и отправьте её.</li>
+              </ol>
+              <p style="margin-top: 12px">
+                Роли, каналы, скорость отдачи (от неё зависит, сколько стримов поместится) и нагрузка — в том же окне.
+                Крестик прячет окно в трей, сервер продолжает работать.
+              </p>
+            </div>
+            <div class="card">
+              <h3>Linux (VPS или домашний сервер)</h3>
+              <p>Один архив со службой systemd; работает на любом дистрибутиве x86-64 или arm64.</p>
+              <div class="code">
+                <button data-copy type="button"><span class="idle">Копировать</span><span class="done">Готово</span></button>
+                <pre><code>tar xzf OurCamp-Server-*-linux-*.tar.gz
+cd OurCamp-Server-*/
+sudo ./install.sh --host ВАШ-ДОМЕН-ИЛИ-IP
+sudo ourcamp status   <span class="c"># ссылка для друзей</span></code></pre>
+              </div>
+              <p style="margin-top: 12px">
+                Откройте порты <strong>TCP 7780</strong>, <strong>TCP 7881</strong> и <strong>UDP 7882</strong>. Сертификат
+                Let's Encrypt, резервные копии и все команды —
+                <a href="https://github.com/bleedeesh/ourcamp/blob/main/packaging/linux/README.txt">в инструкции к серверу</a>.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section id="download">
+          <h2>Скачать <span class="note" data-version></span></h2>
+          <div class="files">
+            <a class="file" data-download="app" href="https://github.com/bleedeesh/ourcamp/releases/latest">
+              <div><strong>OurCamp</strong><br /><span>Приложение · Windows 10/11, x64</span></div>
+              <span class="size" data-size="app"></span>
+            </a>
+            <a class="file" data-download="serverWindows" href="https://github.com/bleedeesh/ourcamp/releases/latest">
+              <div><strong>OurCamp Server</strong><br /><span>Сервер с окном · Windows 10/11, x64</span></div>
+              <span class="size" data-size="serverWindows"></span>
+            </a>
+            <a class="file" data-download="serverLinuxX64" href="https://github.com/bleedeesh/ourcamp/releases/latest">
+              <div><strong>OurCamp Server для Linux</strong><br /><span>Без окна, systemd · x86-64</span></div>
+              <span class="size" data-size="serverLinuxX64"></span>
+            </a>
+            <a class="file" data-download="serverLinuxArm64" href="https://github.com/bleedeesh/ourcamp/releases/latest">
+              <div><strong>OurCamp Server для Linux</strong><br /><span>Без окна, systemd · arm64 (Raspberry Pi 4/5, ARM VPS)</span></div>
+              <span class="size" data-size="serverLinuxArm64"></span>
+            </a>
+          </div>
+          <p class="note">
+            Все версии и что в них нового —
+            <a href="https://github.com/bleedeesh/ourcamp/releases">выпуски на GitHub</a>.
+          </p>
+        </section>
+
+        <section id="faq">
+          <h2>Вопросы</h2>
+          <details>
+            <summary>Windows пишет «Система Windows защитила ваш компьютер»</summary>
+            <p>
+              Установщик пока не подписан платным сертификатом, поэтому SmartScreen его не знает. Нажмите
+              <kbd>Подробнее</kbd> → <kbd>Выполнить в любом случае</kbd>. Код и сборка открыты: каждый выпуск собирает
+              GitHub Actions из этого репозитория.
+            </p>
+          </details>
+          <details>
+            <summary>Это бесплатно?</summary>
+            <p>Да. OurCamp — открытый код под AGPL-3.0, платной версии или сервиса за ним нет.</p>
+          </details>
+          <details>
+            <summary>Друзьям нужна та же сеть или VPN?</summary>
+            <p>
+              Нет, подойдёт любое: одна домашняя сеть, VPN вроде Radmin VPN, внешний IP через роутер (окно сервера само
+              откроет порты по UPnP, если роутер разрешает) или VPS с доменом. Окно сервера подскажет, какие адреса
+              доступны друзьям.
+            </p>
+          </details>
+          <details>
+            <summary>Кто может нас слышать?</summary>
+            <p>
+              Голос идёт через сервер, на который вы зашли, и по дороге зашифрован, но не сквозным шифрованием: хозяин
+              сервера мог бы слушать. Заходите на серверы тех, кому доверяете, или поднимите свой.
+            </p>
+          </details>
+          <details>
+            <summary>А macOS или Linux?</summary>
+            <p>Пока нет: приложение только для Windows, macOS в планах. Сервер на Linux уже работает.</p>
+          </details>
+        </section>
+      </main>
+
+      <footer>
+        <span>OurCamp · <a href="https://github.com/bleedeesh/ourcamp/blob/main/LICENSE">AGPL-3.0</a></span>
+        <a href="https://github.com/bleedeesh/ourcamp">Исходный код</a>
+        <a href="https://github.com/bleedeesh/ourcamp/issues">Сообщить об ошибке</a>
+        <a href="https://github.com/bleedeesh/ourcamp/blob/main/SECURITY.md">Безопасность</a>
+        <a href="../" data-lang="en" hreflang="en">English</a>
+      </footer>
+    </div>
+  </body>
+</html>
