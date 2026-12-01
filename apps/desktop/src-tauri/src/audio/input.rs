@@ -26,7 +26,7 @@ const RING_MS: u32 = 500;
 pub enum InputError {
     /// The OS reports no input device to use.
     NoDevice,
-    /// No f32/i16 format at a rate libwebrtc accepts (a multiple of 100 Hz).
+    /// No f32/i16 format, or a rate the microphone thread cannot convert to 48 kHz.
     UnsupportedFormat,
     /// Any other driver/backend error, with its message.
     Backend(String),
@@ -58,7 +58,7 @@ pub struct Capture {
     pub stream: cpal::Stream,
     /// Mono samples at `sample_rate`.
     pub samples: Consumer,
-    /// Device rate (a multiple of 100, so 10 ms frames are whole).
+    /// Device rate; the microphone thread brings it to 48 kHz (ADR-0088).
     pub sample_rate: u32,
     /// Human-readable device name.
     pub device_name: String,
@@ -125,7 +125,7 @@ pub fn open(
 }
 
 /// Prefers 48 kHz (no resampling anywhere on the way to Opus) in f32, then i16, then
-/// the device default if its rate gives whole 10 ms frames.
+/// the device default at whatever rate it has: the microphone thread converts it (ADR-0088).
 fn choose_config(device: &cpal::Device) -> Result<(StreamConfig, SampleFormat), InputError> {
     let usable = |f: SampleFormat| matches!(f, SampleFormat::F32 | SampleFormat::I16);
     let preferred = device
@@ -141,7 +141,7 @@ fn choose_config(device: &cpal::Device) -> Result<(StreamConfig, SampleFormat), 
         config
     } else {
         let default = device.default_input_config().map_err(backend)?;
-        if !usable(default.sample_format()) || !default.sample_rate().0.is_multiple_of(100) {
+        if !usable(default.sample_format()) {
             return Err(InputError::UnsupportedFormat);
         }
         default
