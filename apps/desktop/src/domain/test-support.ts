@@ -1,5 +1,13 @@
 // Fakes shared by the domain tests (not itself a test file).
-import type { JoinRequest, LinkStatus, MemberLevel, OwnStream, ParticipantsUpdate, VoiceEngine } from "../engine/engine.ts";
+import type {
+  JoinRequest,
+  LinkStatus,
+  MemberLevel,
+  OwnStream,
+  ParticipantsUpdate,
+  VoiceEnded,
+  VoiceEngine,
+} from "../engine/engine.ts";
 import type { KeyValueStorage } from "./volume.ts";
 
 export class MemoryStorage implements KeyValueStorage {
@@ -71,13 +79,13 @@ export class FakeEngine implements VoiceEngine {
   announce(update: ParticipantsUpdate) {
     this.#participants?.(update);
   }
-  #disconnected: ((reason: string) => void) | null = null;
-  onDisconnected(listener: (reason: string) => void) {
+  #disconnected: ((ended: VoiceEnded) => void) | null = null;
+  onDisconnected(listener: (ended: VoiceEnded) => void) {
     this.#disconnected = listener;
     return () => (this.#disconnected = null);
   }
-  disconnect(reason: string) {
-    this.#disconnected?.(reason);
+  disconnect(message: string, retry = false) {
+    this.#disconnected?.({ message, retry });
   }
   #link: ((link: LinkStatus) => void) | null = null;
   onLink(listener: (link: LinkStatus) => void) {

@@ -87,8 +87,8 @@ pub trait RoomHost: Send + Sync + 'static {
     /// The set of remote members or their mic state changed. Always the full list.
     fn members_changed(&self, members: Vec<RemoteMember>);
     /// The server ended our session (not our own `close`): the room is gone, the host
-    /// should tidy up and tell the user `message`.
-    fn disconnected(&self, message: String);
+    /// should tidy up and tell the user why.
+    fn disconnected(&self, ended: Ended);
     /// Quality or ping changed (checked every [`LINK_INTERVAL`]).
     fn link_changed(&self, link: Link);
     /// Something happened in the room that has a sound (ADR-0075).
@@ -687,7 +687,7 @@ async fn handle_events(
             RoomEvent::Disconnected { reason } => {
                 eprintln!("[oc-voice] disconnected: {reason:?}");
                 if reason != livekit::DisconnectReason::ClientInitiated {
-                    host.disconnected(disconnect_message(reason).to_owned());
+                    host.disconnected(Ended::from(reason));
                 }
                 break;
             }
@@ -710,18 +710,39 @@ async fn handle_events(
     host.members_changed(Vec::new());
 }
 
-/// Why the server ended the session, for the user.
-fn disconnect_message(reason: livekit::DisconnectReason) -> &'static str {
-    match reason {
-        livekit::DisconnectReason::DuplicateIdentity => {
-            "Вы зашли на этот сервер из другого окна или с другого устройства — здесь голос отключён"
-        }
-        livekit::DisconnectReason::ParticipantRemoved => "Вас убрали из канала",
-        // The camp removes a campfire by closing its room (ADR-0026).
-        livekit::DisconnectReason::RoomDeleted => "Канал удалён",
-        livekit::DisconnectReason::RoomClosed => "Канал закрыт на сервере",
-        livekit::DisconnectReason::ServerShutdown => "Сервер голоса остановлен",
-        _ => "Связь с каналом потеряна — зайдите в него снова",
+/// How a session ended that we did not end ourselves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ended {
+    /// Why, for the user, in Russian.
+    pub message: &'static str,
+    /// The connection gave out, nobody sent us away: the app may come back on its own
+    /// (ADR-0087). A new token from the camp decides whether we are still welcome.
+    pub retry: bool,
+}
+
+impl From<livekit::DisconnectReason> for Ended {
+    fn from(reason: livekit::DisconnectReason) -> Self {
+        use livekit::DisconnectReason as R;
+        let (message, retry) = match reason {
+            R::DuplicateIdentity => (
+                "Вы зашли на этот сервер из другого окна или с другого устройства — здесь голос отключён",
+                false,
+            ),
+            // Kicks and moves (ADR-0028): the camp's own event says what comes next.
+            R::ParticipantRemoved => ("Вас убрали из канала", false),
+            // The camp removes a campfire by closing its room (ADR-0026).
+            R::RoomDeleted => ("Канал удалён", false),
+            R::RoomClosed => ("Канал закрыт на сервере", false),
+            R::UserRejected | R::UserUnavailable | R::SipTrunkFailure | R::AgentError => {
+                ("Связь с каналом потеряна — зайдите в него снова", false)
+            }
+            // The server window restarts its LiveKit when the address changes (ADR-0037).
+            R::ServerShutdown => ("Сервер голоса остановлен", true),
+            // Attempts ran out (the episode's first cause, usually `UnknownReason` or
+            // `SignalClose`), the token was refused (401/403: `JoinFailure`), migration…
+            _ => ("Связь с каналом потеряна — зайдите в него снова", true),
+        };
+        Self { message, retry }
     }
 }
 
@@ -743,6 +764,34 @@ pub(crate) mod tests {
     use oc_camp_client::transport::{install, PlainLoopback};
     use oc_camp_client::{CampClient, DeviceKey};
 
+    /// ADR-0087: back on our own only when the connection gave out, never when someone sent
+    /// us away or the channel is gone.
+    #[test]
+    fn only_a_lost_connection_is_retried() {
+        use livekit::DisconnectReason as R;
+        for reason in [
+            R::UnknownReason,
+            R::SignalClose,
+            R::ConnectionTimeout,
+            R::MediaFailure,
+            R::JoinFailure,
+            R::ServerShutdown,
+            R::Migration,
+            R::StateMismatch,
+        ] {
+            assert!(Ended::from(reason).retry, "{reason:?} should come back");
+        }
+        for reason in [
+            R::DuplicateIdentity,
+            R::ParticipantRemoved,
+            R::RoomDeleted,
+            R::RoomClosed,
+            R::UserRejected,
+        ] {
+            assert!(!Ended::from(reason).retry, "{reason:?} must stay out");
+        }
+    }
+
     struct NoHost;
 
     impl RoomHost for NoHost {
@@ -751,7 +800,7 @@ pub(crate) mod tests {
         }
         fn voice_stopped(&self, _: &str) {}
         fn members_changed(&self, _: Vec<RemoteMember>) {}
-        fn disconnected(&self, _: String) {}
+        fn disconnected(&self, _: Ended) {}
         fn link_changed(&self, _: Link) {}
     }
 
@@ -908,7 +957,7 @@ pub(crate) mod tests {
         }
         fn voice_stopped(&self, _: &str) {}
         fn members_changed(&self, _: Vec<RemoteMember>) {}
-        fn disconnected(&self, _: String) {}
+        fn disconnected(&self, _: Ended) {}
         fn link_changed(&self, link: Link) {
             let _ = self.0.send(link);
         }
@@ -1098,7 +1147,7 @@ pub(crate) mod tests {
         }
         fn voice_stopped(&self, _: &str) {}
         fn members_changed(&self, _: Vec<RemoteMember>) {}
-        fn disconnected(&self, _: String) {}
+        fn disconnected(&self, _: Ended) {}
         fn link_changed(&self, _: Link) {}
     }
 
@@ -1226,7 +1275,7 @@ pub(crate) mod tests {
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         fn members_changed(&self, _: Vec<RemoteMember>) {}
-        fn disconnected(&self, _: String) {}
+        fn disconnected(&self, _: Ended) {}
         fn link_changed(&self, _: Link) {}
     }
 
@@ -1627,7 +1676,7 @@ pub(crate) mod tests {
     }
 
     /// Records server-side disconnects.
-    struct Watcher(std::sync::Mutex<Vec<String>>);
+    struct Watcher(std::sync::Mutex<Vec<Ended>>);
 
     impl RoomHost for Watcher {
         fn voice_started(&self, _: &str) -> Option<SourceInput> {
@@ -1635,8 +1684,8 @@ pub(crate) mod tests {
         }
         fn voice_stopped(&self, _: &str) {}
         fn members_changed(&self, _: Vec<RemoteMember>) {}
-        fn disconnected(&self, message: String) {
-            self.0.lock().unwrap().push(message);
+        fn disconnected(&self, ended: Ended) {
+            self.0.lock().unwrap().push(ended);
         }
         fn link_changed(&self, _: Link) {}
     }
@@ -1651,7 +1700,7 @@ pub(crate) mod tests {
         }
         fn voice_stopped(&self, _: &str) {}
         fn members_changed(&self, _: Vec<RemoteMember>) {}
-        fn disconnected(&self, _: String) {}
+        fn disconnected(&self, _: Ended) {}
         fn link_changed(&self, _: Link) {}
         fn cue(&self, cue: Cue) {
             self.0.lock().unwrap().push(cue);
@@ -1737,7 +1786,7 @@ pub(crate) mod tests {
         }
         fn voice_stopped(&self, _: &str) {}
         fn members_changed(&self, _: Vec<RemoteMember>) {}
-        fn disconnected(&self, _: String) {}
+        fn disconnected(&self, _: Ended) {}
         fn link_changed(&self, link: Link) {
             self.0.lock().unwrap().push(link);
         }
@@ -1803,7 +1852,11 @@ pub(crate) mod tests {
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             }
             assert_eq!(seen.len(), 1, "exactly one disconnect, got {seen:?}");
-            assert!(seen[0].contains("другого окна"), "{}", seen[0]);
+            assert!(seen[0].message.contains("другого окна"), "{:?}", seen[0]);
+            assert!(
+                !seen[0].retry,
+                "another window took the seat: no coming back"
+            );
 
             again.close().await;
             first.close().await;

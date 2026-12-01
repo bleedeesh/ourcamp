@@ -1,6 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { UserId } from "../domain/types.ts";
-import type { JoinRequest, LinkStatus, MemberLevel, OwnStream, ParticipantsUpdate, VoiceEngine } from "./engine.ts";
+import type {
+  JoinRequest,
+  LinkStatus,
+  MemberLevel,
+  OwnStream,
+  ParticipantsUpdate,
+  VoiceEnded,
+  VoiceEngine,
+} from "./engine.ts";
 import { subscribe } from "@ourcamp/ui/tauri-events.ts";
 
 /** Event emitted by `src-tauri/src/levels.rs`. */
@@ -63,8 +71,8 @@ export class TauriEngine implements VoiceEngine {
     return subscribe<ParticipantsUpdate>(PARTICIPANTS_EVENT, listener);
   }
 
-  onDisconnected(listener: (reason: string) => void): () => void {
-    return subscribe<string>(DISCONNECTED_EVENT, listener);
+  onDisconnected(listener: (ended: VoiceEnded) => void): () => void {
+    return subscribe<VoiceEnded>(DISCONNECTED_EVENT, listener);
   }
 
   onLink(listener: (link: LinkStatus) => void): () => void {

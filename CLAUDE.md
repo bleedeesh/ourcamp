@@ -73,7 +73,8 @@
 - Node в среде агента — через nvs: `%LOCALAPPDATA%\nvs\node\24.21.0\x64` (не в PATH).
 - CI зелёный (8 задач, вкл. Miri, тесты с LiveKit в Docker и `managed` на Ubuntu + Windows). Linux-сборке нужен clang ≥ 21.
   Remote: github.com/bleedeesh/ourcamp (публичный). Статус «Переподключение…» в панели и
-  «нет связи, переподключаемся…» в шапке — ADR-0086.
+  «нет связи, переподключаемся…» в шапке — ADR-0086. Окончательный разрыв: `voice://disconnected` = `{ message, retry }`,
+  при `retry` клиент сам заходит снова с паузами (`VoiceController`, ADR-0087).
 - CI: `.github/workflows/ci.yml`, задача `voice` поднимает `dev/compose.yaml` и гоняет
   `#[ignore]`-тесты с настоящим LiveKit. Логи задач Actions без авторизации не читаются — просить Диму.
 

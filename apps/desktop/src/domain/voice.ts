@@ -1,9 +1,25 @@
 import { createStore, type Store } from "../lib/store.ts";
-import type { LinkStatus, MemberLevel, ParticipantsUpdate, VoiceEngine } from "../engine/engine.ts";
+import type {
+  JoinRequest,
+  LinkStatus,
+  MemberLevel,
+  ParticipantsUpdate,
+  VoiceEnded,
+  VoiceEngine,
+} from "../engine/engine.ts";
 import type { CampState } from "../engine/camp-api.ts";
 import { applyCampState, applyRoster } from "./roster.ts";
 import type { Camp, UserId } from "./types.ts";
 import type { VolumeBook, VolumePrefs } from "./volume.ts";
+
+/**
+ * Pauses before each attempt to come back after a lost connection (ADR-0087): quick at first,
+ * then every 15 s, about two minutes in all — enough for the server window to restart.
+ */
+export const REJOIN_PAUSES_MS: readonly number[] = [1000, 2000, 4000, 8000, 15_000, 15_000, 15_000, 15_000, 15_000, 15_000];
+
+/** The panel while coming back: as during LiveKit's own reconnects (ADR-0086). */
+const REJOINING: LinkStatus = { quality: "lost", rttMs: null, reconnecting: true };
 
 export interface VolumeMenu {
   readonly userId: UserId;
@@ -53,10 +69,25 @@ export class VoiceController {
   #unsubscribeStream: (() => void) | null = null;
   /** Members whose saved volume the engine already has for the current channel. */
   #volumesSent = new Set<UserId>();
+  readonly #wait: (ms: number) => Promise<void>;
+  /**
+   * Counts every own move (join, leave, another camp, a new drop). A rejoin loop holding an
+   * older number stops: the user went somewhere else meanwhile (ADR-0087).
+   */
+  #moves = 0;
+  /** A rejoin loop is running for the current channel. */
+  #rejoining = false;
 
-  constructor(engine: VoiceEngine, volumes: VolumeBook, camp: Camp, selfId: UserId) {
+  constructor(
+    engine: VoiceEngine,
+    volumes: VolumeBook,
+    camp: Camp,
+    selfId: UserId,
+    wait: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
+  ) {
     this.#engine = engine;
     this.#volumes = volumes;
+    this.#wait = wait;
     this.store = createStore<VoiceState>({
       camp,
       selfId,
@@ -76,7 +107,7 @@ export class VoiceController {
   start(): void {
     this.#unsubscribeLevels ??= this.#engine.onLevels((levels) => this.#applyLevels(levels));
     this.#unsubscribeParticipants ??= this.#engine.onParticipants((update) => this.#applyParticipants(update));
-    this.#unsubscribeDisconnected ??= this.#engine.onDisconnected((reason) => this.#onDisconnected(reason));
+    this.#unsubscribeDisconnected ??= this.#engine.onDisconnected((ended) => this.#onDisconnected(ended));
     this.#unsubscribeLink ??= this.#engine.onLink((link) => {
       // A report racing a leave must not bring the line back.
       if (this.store.get().channelId !== null) this.store.patch({ link });
@@ -101,16 +132,19 @@ export class VoiceController {
 
   /** Switches to another camp: leaves the current campfire first. */
   async openCamp(camp: Camp, selfId: UserId): Promise<void> {
+    this.#moved();
     if (this.store.get().channelId !== null) await this.leave();
     this.#volumesSent = new Set();
     this.store.patch({ camp, selfId, channelId: null, speaking: {}, volumeMenu: null });
   }
 
   async join(channelId: string): Promise<void> {
-    const { camp, channelId: current, selfId } = this.store.get();
-    if (current === channelId) return;
+    const { camp, channelId: current } = this.store.get();
+    // A click on the channel we are coming back to tries right away, without the pause.
+    if (current === channelId && !this.#rejoining) return;
     const channel = camp.channels.find((c) => c.id === channelId);
     if (!channel) throw new Error(`unknown channel ${channelId}`);
+    this.#moved();
 
     // AFK: mic and sound off before the room connects, so nothing leaks either way.
     if (channel.afk && this.#beforeAfk === null) {
@@ -120,28 +154,41 @@ export class VoiceController {
       await this.#setSound(true, true);
     }
 
-    const remote = channel.memberIds.filter((id) => id !== selfId);
-    const prefs = Object.fromEntries(remote.map((id) => [id, this.#volumes.get(id)]));
-    this.#volumesSent = new Set(remote);
     // A new room measures its own connection.
-    this.store.patch({ channelId, speaking: {}, link: null, prefs: { ...this.store.get().prefs, ...prefs }, error: null });
+    this.store.patch({ channelId, speaking: {}, link: null, error: null });
     await this.#run(
-      () =>
-        this.#engine.joinChannel({
-          campId: camp.id,
-          channelId,
-          members: remote.map((userId) => ({
-            userId,
-            ...this.#volumes.get(userId),
-            micMuted: camp.members[userId]?.micMuted ?? false,
-          })),
-        }),
-      () => this.store.patch({ channelId: current }),
+      () => this.#engine.joinChannel(this.#joinRequest(channelId)),
+      () => this.store.patch({ channelId: current === channelId ? null : current }),
     );
     if (!channel.afk) await this.#leaveAfk();
   }
 
+  /** What the engine needs to enter `channelId`: who is there, with your volumes for them. */
+  #joinRequest(channelId: string): JoinRequest {
+    const { camp, selfId } = this.store.get();
+    const remote = camp.channels.find((c) => c.id === channelId)?.memberIds.filter((id) => id !== selfId) ?? [];
+    const prefs = Object.fromEntries(remote.map((id) => [id, this.#volumes.get(id)]));
+    this.#volumesSent = new Set(remote);
+    this.store.patch({ prefs: { ...this.store.get().prefs, ...prefs } });
+    return {
+      campId: camp.id,
+      channelId,
+      members: remote.map((userId) => ({
+        userId,
+        ...this.#volumes.get(userId),
+        micMuted: camp.members[userId]?.micMuted ?? false,
+      })),
+    };
+  }
+
+  /** The user (or the camp on their behalf) went somewhere: a running rejoin stops. */
+  #moved(): void {
+    this.#moves += 1;
+    this.#rejoining = false;
+  }
+
   async leave(): Promise<void> {
+    this.#moved();
     const { channelId } = this.store.get();
     if (channelId === null) return;
     this.store.patch({ channelId: null, speaking: {}, volumeMenu: null, link: null });
@@ -259,11 +306,64 @@ export class VoiceController {
     if (this.store.get().streaming && this.silenced()) void this.stopStream();
   }
 
-  /** The server ended our session: we are no longer at the campfire; say why. */
-  #onDisconnected(reason: string): void {
-    if (this.store.get().channelId === null) return;
-    this.store.patch({ channelId: null, speaking: {}, volumeMenu: null, link: null, error: reason });
+  /**
+   * The server ended our session. If only the connection gave out, we stay in the channel
+   * and come back on our own (ADR-0087); otherwise we are out, and the user is told why.
+   */
+  #onDisconnected({ message, retry }: VoiceEnded): void {
+    const { channelId } = this.store.get();
+    if (channelId === null) return;
+    if (retry) {
+      void this.#rejoin(channelId, message);
+      return;
+    }
+    this.#moved();
+    this.#out(message);
+  }
+
+  /** Out of the channel, with `message` shown. */
+  #out(message: string): void {
+    this.store.patch({ channelId: null, speaking: {}, volumeMenu: null, link: null, error: message });
     void this.#leaveAfk();
+  }
+
+  /**
+   * Joins `channelId` again after the pauses of `REJOIN_PAUSES_MS`, until it
+   * works, the user goes elsewhere, or the channel is gone. Meanwhile the panel says
+   * «Переподключение…» as for LiveKit's own reconnects (ADR-0086).
+   */
+  async #rejoin(channelId: string, message: string): Promise<void> {
+    this.#moved();
+    const move = this.#moves;
+    this.#rejoining = true;
+    const current = () => this.#moves === move;
+    this.store.patch({ speaking: {}, volumeMenu: null, link: REJOINING });
+    for (const pause of REJOIN_PAUSES_MS) {
+      await this.#wait(pause);
+      if (!current()) return;
+      // The camp says the channel is gone meanwhile: nothing to come back to.
+      if (!this.store.get().camp.channels.some((c) => c.id === channelId)) {
+        this.#rejoining = false;
+        this.#out("Канал удалён");
+        return;
+      }
+      try {
+        await this.#engine.joinChannel(this.#joinRequest(channelId));
+      } catch {
+        continue; // the camp or its LiveKit is not back yet; the next pause is longer
+      }
+      if (current()) {
+        this.#rejoining = false;
+        this.store.patch({ link: null }); // «Подключение…» until the new room measures itself
+      } else if (this.store.get().channelId === null) {
+        // The user left while the room was connecting: do not stay in it behind their back.
+        await this.#run(() => this.#engine.leaveChannel());
+      }
+      return;
+    }
+    if (!current()) return;
+    this.#rejoining = false;
+    this.#out(message);
   }
 
   #applyParticipants(update: ParticipantsUpdate): void {
