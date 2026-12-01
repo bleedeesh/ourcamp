@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>OurCamp — голосовой чат для друзей на своём сервере</title>
-    <meta name="description" content="Компактный голосовой чат со своими серверами. Без аккаунтов и центрального сервиса: поднимите сервер и отправьте друзьям ссылку." />
+    <title>OurCamp — голосовой чат и стримы для друзей на своём сервере</title>
+    <meta name="description" content="Компактный голосовой чат со стримами экрана на своих серверах. Без аккаунтов и центрального сервиса: поднимите сервер и отправьте друзьям ссылку." />
     <link rel="icon" href="../icon.svg" type="image/svg+xml" />
     <link rel="alternate" hreflang="en" href="../" />
     <link rel="alternate" hreflang="ru" href="./" />
@@ -16,6 +16,7 @@
       <header class="top">
         <a class="brand" href="./"><img src="../icon.svg" alt="" />OurCamp</a>
         <nav>
+          <a class="hide-narrow" href="#streams">Стримы</a>
           <a class="hide-narrow" href="#start">Как начать</a>
           <a class="hide-narrow" href="#server">Свой сервер</a>
           <a class="hide-narrow" href="https://github.com/bleedeesh/ourcamp">GitHub</a>
@@ -29,9 +30,9 @@
       <main>
         <div class="hero">
           <div>
-            <h1>Голосовой чат для друзей<br /><em>на своём сервере</em></h1>
+            <h1>Голос и стримы для друзей<br /><em>на своём сервере</em></h1>
             <p class="lead">
-              Маленькое быстрое приложение, чтобы говорить во время игры или просто так. Без аккаунтов и компаний
+              Маленькое быстрое приложение, чтобы говорить и показывать экран во время игры или просто так. Без аккаунтов и компаний
               посередине: один поднимает сервер, остальные заходят по ссылке.
             </p>
             <div class="actions">
@@ -49,7 +50,7 @@
               <div class="channel here">Общий</div>
               <div class="person speaking"><i style="--c: #c27a4a"></i>Макс</div>
               <div class="person"><i style="--c: #4a8fc2"></i>Лена</div>
-              <div class="person"><i style="--c: #6fb35a"></i>Боб <b>LIVE</b></div>
+              <div class="person"><i style="--c: #6fb35a"></i>Боб <b class="live">LIVE</b></div>
               <div class="channel">Катка</div>
               <div class="person speaking"><i style="--c: #b95aa8"></i>Катя</div>
               <div class="person"><i style="--c: #c2b04a"></i>Тимур</div>
@@ -58,6 +59,46 @@
             <div class="window-foot"><span></span><span></span><span></span></div>
           </div>
         </div>
+
+        <section id="streams" class="streams">
+          <div class="streams-text">
+            <h2>Стримьте экран друзьям</h2>
+            <p class="lead">
+              Покажите игру, фильм или рабочий стол всем в канале. Друзья нажимают <b class="live">LIVE</b> рядом с вашим
+              именем и смотрят в своём окне, а разговор идёт дальше.
+            </p>
+            <ul class="points">
+              <li><b>До 1440p и 60 кадров.</b> 720p, 1080p или 1440p при 30 или 60 fps; по умолчанию 1080p60.</li>
+              <li>
+                <b>Со звуком.</b> Окно — только звук этой программы. Весь экран — всё, кроме OurCamp, чтобы никто не слышал
+                голосовой чат дважды.
+              </li>
+              <li>
+                <b>Напрямую каждому зрителю.</b> Картинка идёт с вашего ПК каждому другу напрямую, а не через сервер. У вас
+                один кодировщик H.264, на видеокарте, если она есть, сколько бы человек ни смотрело.
+              </li>
+              <li>
+                <b>Держится на слабом интернете.</b> Всегда готов облегчённый поток (720p, 30 кадров): зритель со слабым
+                каналом сам переходит на него и обратно, а до кого не достучаться напрямую, получает его через сервер.
+              </li>
+              <li><b>Смотрите как удобно.</b> Своё окно, во весь экран, звук стрима от 0 до 200 % отдельно от голосов.</li>
+              <li>
+                <b>По силам интернету хозяина.</b> Владелец сервера указывает скорость отдачи, и сервер пускает столько
+                стримов одновременно, сколько она выдержит.
+              </li>
+            </ul>
+            <p class="note">Стримы работают на Windows 10/11.</p>
+          </div>
+
+          <div class="viewer" aria-hidden="true">
+            <div class="viewer-bar"><i style="--c: #6fb35a"></i>Боб <b class="live">LIVE</b><span>1080p · 60 fps</span></div>
+            <div class="viewer-picture">
+              <span class="sun"></span><span class="hill far"></span><span class="hill near"></span>
+              <span class="hud">смотрят 3</span>
+            </div>
+            <div class="viewer-foot">Звук стрима <span class="slider"><span style="width: 62%"></span></span>125 %</div>
+          </div>
+        </section>
 
         <section id="features">
           <h2>Что внутри</h2>
@@ -76,7 +117,7 @@
             </div>
             <div class="card">
               <h3>Стрим экрана</h3>
-              <p>Экран или окно до 1440p со звуком, напрямую от стримера каждому зрителю.</p>
+              <p>Экран или окно до 1440p60 со звуком, напрямую каждому зрителю. <a href="#streams">Подробнее о стримах</a></p>
             </div>
             <div class="card">
               <h3>Чат</h3>

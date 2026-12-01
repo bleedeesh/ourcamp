@@ -4,12 +4,13 @@
 
 # OurCamp
 
-**A compact voice chat app for friends, with servers you host yourself.**
+**Voice chat and screen streaming for friends, on servers you host yourself.**
 
 No accounts, no central service: you run the server, your friends join with a link.
 
 [Website](https://bleedeesh.github.io/ourcamp/) ·
 [Download](https://github.com/bleedeesh/ourcamp/releases/latest) ·
+[Streaming](#streaming) ·
 [Host a server](#host-a-server) ·
 [Build from source](#build-from-source) ·
 [Русский](README.ru.md)
@@ -21,14 +22,33 @@ No accounts, no central service: you run the server, your friends join with a li
 
 ## Features
 
+- **Screen streaming** up to 1440p at 60 fps with sound, straight to each viewer ([more](#streaming)).
 - **Voice channels in one small window** (380×720): who is where and who is talking, at a glance.
 - **Clear sound:** Opus 48 kHz with FEC and RED, echo cancellation, DeepFilterNet3 noise suppression, automatic gain.
 - **Per-person volume from 0 to 200 %**, separate volume for a stream's sound.
 - **Text chat** with photos, GIFs and link previews, in its own window.
-- **Screen and window streaming** up to 1440p with sound (Windows), straight from the streamer to each viewer.
 - **Roles and moderation:** owner, admins, moderators; move people by dragging, kick, mute.
 - **Your server, your data:** a person is a key on their device, the server keeps its own chat and avatars.
 - **Signed auto-updates** of the app and the server window, installed only when you click.
+
+## Streaming
+
+Show a game, a film or your desktop to everyone in the channel. Friends click **LIVE** next to your name and watch
+in their own window while you all keep talking.
+
+- **Up to 1440p at 60 fps:** 720p, 1080p or 1440p at 30 or 60 fps; 1080p60 by default.
+- **With sound:** a window streams only that app's sound; a whole screen streams everything except OurCamp, so nobody
+  hears the voice chat twice.
+- **Straight to each viewer:** the picture goes from the streamer's PC to every viewer over its own WebRTC connection,
+  not through the server. One H.264 encoder (Media Foundation, on the graphics card when there is one), however many
+  watch.
+- **Holds up on a weak connection:** a lighter stream (720p, 30 fps) is always ready. A viewer whose internet
+  struggles switches to it and back by itself; one who can't be reached directly gets it through the server.
+- **Watch your way:** a separate window, full screen, and the stream's sound from 0 to 200 % apart from voices.
+- **Fits the host's internet:** the server owner sets the upload speed, and the server lets in as many streams at once
+  as it carries.
+
+Streaming works on Windows 10/11.
 
 ## Get started
 
