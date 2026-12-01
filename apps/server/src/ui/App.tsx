@@ -18,6 +18,7 @@ import {
 import { CampName, Channels, useAction, type Dragging } from "./CampSettings.tsx";
 import { Select } from "@ourcamp/ui/Select.tsx";
 import { UpdateBar } from "@ourcamp/ui/UpdateBar.tsx";
+import { APP_VERSION } from "@ourcamp/ui/version.ts";
 import { FriendsLink } from "./FriendsLink.tsx";
 import { MemberAvatar } from "./MemberAvatar.tsx";
 import { MemberMenu, type MenuAt } from "./MemberMenu.tsx";
@@ -268,6 +269,7 @@ export function App({ api }: { api: ServerApi }) {
           <span>{voice(status)}</span>
           {status.address !== null && <span>Адрес: {status.address}</span>}
           {status.fingerprint !== null && <span className="footer__fp">Отпечаток: {status.fingerprint}</span>}
+          <span>OurCamp Server {APP_VERSION}</span>
         </footer>
       </main>
       <DragGhost drag={drag} />

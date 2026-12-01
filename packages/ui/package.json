@@ -20,7 +20,8 @@
     "./Select.tsx": "./src/Select.tsx",
     "./select.ts": "./src/select.ts",
     "./update.ts": "./src/update.ts",
-    "./UpdateBar.tsx": "./src/UpdateBar.tsx"
+    "./UpdateBar.tsx": "./src/UpdateBar.tsx",
+    "./version.ts": "./src/version.ts"
   },
   "peerDependencies": {
     "react": "^19.2.0",
