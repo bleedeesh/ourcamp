@@ -24,6 +24,10 @@ const QUALITY = {
  * while the camp server is reachable (`online`) or not.
  */
 export function linkView(link: LinkStatus | null, online = true): LinkView {
+  // Before any number: the last ping means nothing while the connection is being restored.
+  if (link?.reconnecting === true) {
+    return { text: "Переподключение…", quality: "Связь прервалась — восстанавливаем", bars: 0, tone: "weak" };
+  }
   if (link === null || link.rttMs === null) {
     return { text: "Подключение…", quality: "Связь проверяется", bars: 0, tone: "pending" };
   }

@@ -24,6 +24,7 @@ struct LinkDto {
     /// `excellent` / `good` / `poor` / `lost`.
     quality: &'static str,
     rtt_ms: Option<u32>,
+    reconnecting: bool,
 }
 
 impl From<Link> for LinkDto {
@@ -36,6 +37,7 @@ impl From<Link> for LinkDto {
                 LinkQuality::Lost => "lost",
             },
             rtt_ms: link.rtt_ms,
+            reconnecting: link.reconnecting,
         }
     }
 }

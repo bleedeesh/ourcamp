@@ -32,7 +32,12 @@ export function CampHeader() {
         </span>
         <span className="camp-switcher__text">
           <span className="camp-switcher__name">{camp.name}</span>
-          {offline && <span className="camp-switcher__offline">нет связи с сервером</span>}
+          {/* The client keeps trying on its own (`Camps::follow`): say so, nothing to press (ADR-0086). */}
+          {offline && (
+            <span className="camp-switcher__offline" title="Нет связи с сервером — переподключаемся сами">
+              нет связи, переподключаемся…
+            </span>
+          )}
         </span>
         <Icon name="chevron" size={16} className="camp-switcher__chevron" />
       </button>

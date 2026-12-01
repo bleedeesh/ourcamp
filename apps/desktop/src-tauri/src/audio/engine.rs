@@ -1506,6 +1506,7 @@ mod tests {
     const LINK: Link = Link {
         quality: LinkQuality::Excellent,
         rtt_ms: Some(1),
+        reconnecting: false,
     };
 
     #[test]

@@ -34,6 +34,8 @@ export interface LinkStatus {
   readonly quality: "excellent" | "good" | "poor" | "lost";
   /** Ping in ms; null until ICE has measured it. */
   readonly rttMs: number | null;
+  /** The connection dropped and is being restored; voices pause meanwhile (ADR-0086). */
+  readonly reconnecting: boolean;
 }
 
 export interface JoinRequest {

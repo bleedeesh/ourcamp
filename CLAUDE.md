@@ -72,8 +72,8 @@
 - `vendor/livekit-0.9.7` — копия LiveKit SDK через `[patch.crates-io]`: признак стерео для звука стрима (ADR-0055) потолок соединения, запускающий пробу канала для стрима (ADR-0062), и проба по запросу (ADR-0065), убрать, когда всё это выйдет в релизе.
 - Node в среде агента — через nvs: `%LOCALAPPDATA%\nvs\node\24.21.0\x64` (не в PATH).
 - CI зелёный (8 задач, вкл. Miri, тесты с LiveKit в Docker и `managed` на Ubuntu + Windows). Linux-сборке нужен clang ≥ 21.
-  Remote: github.com/bleedeesh/ourcamp (публичный). Известный пробел M2: нет статуса «подключаемся /
-  переподключаемся» в UI.
+  Remote: github.com/bleedeesh/ourcamp (публичный). Статус «Переподключение…» в панели и
+  «нет связи, переподключаемся…» в шапке — ADR-0086.
 - CI: `.github/workflows/ci.yml`, задача `voice` поднимает `dev/compose.yaml` и гоняет
   `#[ignore]`-тесты с настоящим LiveKit. Логи задач Actions без авторизации не читаются — просить Диму.
 
