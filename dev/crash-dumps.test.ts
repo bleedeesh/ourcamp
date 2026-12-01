@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { enableCommands, findCdb, pdbOf, programOf } from "./crash-dumps.ts";
+import { enableCommands, findCdb, findUnder, pdbOf, programOf } from "./crash-dumps.ts";
 
 test("LocalDumps is switched on with a folder, minidumps and a limit", () => {
   const calls = enableCommands(String.raw`D:\a\_temp\dumps`);
@@ -32,4 +32,14 @@ test("cdb is looked for in the SDK under both Program Files", () => {
   const x64 = join(String.raw`C:\Program Files`, "Windows Kits", "10", "Debuggers", "x64", "cdb.exe");
   assert.equal(findCdb(env, (p) => p === x64), x64);
   assert.equal(findCdb(env, () => false), null);
+});
+
+test("a test binary is found wherever cargo put it", () => {
+  const files = [
+    join("target", "debug", "deps", "oc_audio-1.exe"),
+    join("target", "debug", "build", "oc-server", "fcee98", "out", "crash_probe-fcee98.exe"),
+  ];
+  assert.equal(findUnder("crash_probe-FCEE98.exe", files), files[1]);
+  assert.equal(findUnder("oc_audio-1.exe", files), files[0]);
+  assert.equal(findUnder("gone.exe", files), null);
 });

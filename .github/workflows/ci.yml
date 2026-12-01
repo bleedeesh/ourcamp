@@ -60,7 +60,7 @@ jobs:
       - run: cargo test -p oc-server -- --include-ignored
       - name: Crash stacks
         if: failure() && runner.os == 'Windows'
-        run: node dev/crash-dumps.ts report "$env:RUNNER_TEMP/dumps" target/debug/deps "$env:RUNNER_TEMP/crash"
+        run: node dev/crash-dumps.ts report "$env:RUNNER_TEMP/dumps" target/debug "$env:RUNNER_TEMP/crash"
       - name: Crash dumps and symbols
         if: failure() && runner.os == 'Windows'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -171,7 +171,7 @@ jobs:
       - run: cargo test -p ourcamp-desktop -p ourcamp-server-app
       - name: Crash stacks
         if: failure() && runner.os == 'Windows'
-        run: node dev/crash-dumps.ts report "$env:RUNNER_TEMP/dumps" target/debug/deps "$env:RUNNER_TEMP/crash"
+        run: node dev/crash-dumps.ts report "$env:RUNNER_TEMP/dumps" target/debug "$env:RUNNER_TEMP/crash"
       - name: Crash dumps and symbols
         if: failure() && runner.os == 'Windows'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

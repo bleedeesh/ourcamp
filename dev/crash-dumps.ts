@@ -5,14 +5,14 @@
 //   node dev/crash-dumps.ts enable <dumps>
 //     Before the tests: WER writes a dump of every crashing process into <dumps>. Machine-wide,
 //     so only for a throwaway CI runner — never run it on your own computer.
-//   node dev/crash-dumps.ts report <dumps> <deps> <out>
+//   node dev/crash-dumps.ts report <dumps> <build> <out>
 //     After a failure: the stacks of every dump go to the log; each dump with its test binary
-//     and .pdb (from <deps>, `target/debug/deps`) goes to <out> for the artifact. Exits 0: the
-//     failed step already failed the job.
+//     and .pdb (found under <build>, `target/debug`) goes to <out> for the artifact. Exits 0:
+//     the failed step already failed the job.
 
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 /** Where WER looks for "keep a dump" (the LocalDumps feature). */
 const LOCAL_DUMPS = String.raw`HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps`;
@@ -45,6 +45,15 @@ export function pdbOf(program: string): string {
   return program.replace(/\.exe$/i, ".pdb");
 }
 
+/**
+ * Where cargo put `name` among `files`: `deps/` once, `build/<package>/<hash>/out/` with its
+ * newer build directory layout. The first found, or null.
+ */
+export function findUnder(name: string, files: readonly string[]): string | null {
+  const wanted = name.toLowerCase();
+  return files.find((file) => basename(file).toLowerCase() === wanted) ?? null;
+}
+
 /** The debugger from the Windows SDK, wherever the image put it. */
 export function findCdb(env: NodeJS.ProcessEnv, exists: (path: string) => boolean): string | null {
   const roots = [env["ProgramFiles(x86)"], env.ProgramFiles].filter((r): r is string => r !== undefined);
@@ -61,7 +70,26 @@ function enable(folder: string): void {
   console.log(`crash dumps: on, into ${resolve(folder)}`);
 }
 
-function report(folder: string, deps: string, out: string): void {
+/** Every file under `dir`; nothing if it cannot be read. */
+function walk(dir: string): string[] {
+  try {
+    return readdirSync(dir, { recursive: true, encoding: "utf8" }).map((f) => join(dir, f));
+  } catch {
+    return [];
+  }
+}
+
+/** WER writes the dump after the process is gone: wait for WerFault to finish, up to a minute. */
+function settle(): void {
+  for (let i = 0; i < 60; i++) {
+    const running = execFileSync("tasklist", ["/FI", "IMAGENAME eq WerFault.exe", "/NH"], { encoding: "utf8" });
+    if (!running.includes("WerFault.exe")) return;
+    execFileSync("powershell", ["-NoProfile", "-Command", "Start-Sleep -Seconds 1"]);
+  }
+}
+
+function report(folder: string, build: string, out: string): void {
+  settle();
   const dumps = existsSync(folder) ? readdirSync(folder).filter((f) => f.toLowerCase().endsWith(".dmp")) : [];
   if (dumps.length === 0) {
     console.log("crash dumps: none — the failure was not a native crash");
@@ -70,20 +98,24 @@ function report(folder: string, deps: string, out: string): void {
   mkdirSync(out, { recursive: true });
   const cdb = findCdb(process.env, existsSync);
   if (cdb === null) console.log("crash dumps: no cdb.exe on this runner, only the artifact");
-  // Our symbols first; Windows' own from Microsoft's server, cached beside the dumps.
-  const symbols = `${resolve(deps)};cache*${resolve(folder, "symbols")};srv*https://msdl.microsoft.com/download/symbols`;
+  const files = walk(build);
 
   for (const dump of dumps) {
     const program = programOf(dump);
-    const keep = [join(folder, dump)];
-    if (program !== null) keep.push(join(deps, program), join(deps, pdbOf(program)));
-    for (const file of keep) if (existsSync(file)) copyFileSync(file, join(out, file.split(/[\\/]/).pop()!));
+    const binary = program === null ? null : findUnder(program, files);
+    const symbolsOf = program === null ? null : findUnder(pdbOf(program), files);
+    for (const file of [join(folder, dump), binary, symbolsOf]) {
+      if (file !== null) copyFileSync(file, join(out, basename(file)));
+    }
 
     if (cdb === null) continue;
+    // Our symbols beside the binary; Windows' own from Microsoft's server, cached beside the dumps.
+    const ours = binary === null ? resolve(build) : dirname(resolve(binary));
+    const symbols = `${ours};cache*${resolve(folder, "symbols")};srv*https://msdl.microsoft.com/download/symbols`;
     console.log(`::group::stacks of ${dump}`);
     try {
       // A minidump holds no code: the binary itself (-i) gives cdb the unwind tables.
-      const text = execFileSync(cdb, ["-z", join(folder, dump), "-y", symbols, "-i", resolve(deps), "-c", CDB_SCRIPT], {
+      const text = execFileSync(cdb, ["-z", join(folder, dump), "-y", symbols, "-i", ours, "-c", CDB_SCRIPT], {
         encoding: "utf8",
         timeout: 10 * 60 * 1000,
         maxBuffer: 64 * 1024 * 1024,
@@ -100,7 +132,7 @@ function main(): void {
   const [command, ...args] = process.argv.slice(2);
   if (command === "enable" && args.length === 1) return enable(args[0]);
   if (command === "report" && args.length === 3) return report(args[0], args[1], args[2]);
-  console.error("usage: crash-dumps.ts enable <dumps> | report <dumps> <deps> <out>");
+  console.error("usage: crash-dumps.ts enable <dumps> | report <dumps> <build> <out>");
   process.exitCode = 2;
 }
 
