@@ -58,6 +58,9 @@ jobs:
         if: runner.os == 'Windows'
         run: node dev/crash-dumps.ts enable "$env:RUNNER_TEMP/dumps"
       - run: cargo test -p oc-server -- --include-ignored
+        env:
+          # Clears the inherited error mode, without which a crash leaves no dump (ADR-0089).
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER: pwsh -NoProfile -ExecutionPolicy Bypass -File ${{ github.workspace }}/dev/crash-runner.ps1
       - name: Crash stacks
         if: failure() && runner.os == 'Windows'
         run: node dev/crash-dumps.ts report "$env:RUNNER_TEMP/dumps" target/debug "$env:RUNNER_TEMP/crash"
@@ -169,6 +172,9 @@ jobs:
         if: runner.os == 'Windows'
         run: node dev/crash-dumps.ts enable "$env:RUNNER_TEMP/dumps"
       - run: cargo test -p ourcamp-desktop -p ourcamp-server-app
+        env:
+          # Clears the inherited error mode, without which a crash leaves no dump (ADR-0089).
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER: pwsh -NoProfile -ExecutionPolicy Bypass -File ${{ github.workspace }}/dev/crash-runner.ps1
       - name: Crash stacks
         if: failure() && runner.os == 'Windows'
         run: node dev/crash-dumps.ts report "$env:RUNNER_TEMP/dumps" target/debug "$env:RUNNER_TEMP/crash"
