@@ -53,7 +53,22 @@ jobs:
           node-version: 22
       - run: node dev/fetch-livekit.ts
       - run: cargo clippy -p oc-server --all-targets -- -D warnings
+      # A native crash of a test binary leaves a dump on Windows; its stacks go to the log (ADR-0089).
+      - name: Crash dumps on
+        if: runner.os == 'Windows'
+        run: node dev/crash-dumps.ts enable "$env:RUNNER_TEMP/dumps"
       - run: cargo test -p oc-server -- --include-ignored
+      - name: Crash stacks
+        if: failure() && runner.os == 'Windows'
+        run: node dev/crash-dumps.ts report "$env:RUNNER_TEMP/dumps" target/debug/deps "$env:RUNNER_TEMP/crash"
+      - name: Crash dumps and symbols
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: crash-managed-livekit-${{ matrix.os }}
+          path: ${{ runner.temp }}/crash
+          if-no-files-found: ignore
+          retention-days: 3
 
   miri:
     name: Miri (unsafe code in oc-audio)
@@ -149,7 +164,22 @@ jobs:
       - run: pnpm --filter @ourcamp/server exec vite build
       - run: pnpm --filter @ourcamp/ui test
       - run: cargo clippy -p ourcamp-desktop -p ourcamp-server-app --all-targets -- -D warnings
+      # A native crash of a test binary leaves a dump on Windows; its stacks go to the log (ADR-0089).
+      - name: Crash dumps on
+        if: runner.os == 'Windows'
+        run: node dev/crash-dumps.ts enable "$env:RUNNER_TEMP/dumps"
       - run: cargo test -p ourcamp-desktop -p ourcamp-server-app
+      - name: Crash stacks
+        if: failure() && runner.os == 'Windows'
+        run: node dev/crash-dumps.ts report "$env:RUNNER_TEMP/dumps" target/debug/deps "$env:RUNNER_TEMP/crash"
+      - name: Crash dumps and symbols
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: crash-desktop-${{ matrix.os }}
+          path: ${{ runner.temp }}/crash
+          if-no-files-found: ignore
+          retention-days: 3
 
   voice:
     name: Voice against a real LiveKit (ignored tests)
