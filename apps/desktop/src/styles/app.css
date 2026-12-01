@@ -119,6 +119,10 @@
 
 .camp-switcher__offline {
   font-size: 11px;
+  /* One line: the header keeps its height whatever the width. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: #ff8a98; /* --danger lightened to 4.5:1 on --bg-2 */
 }
 

@@ -73,6 +73,8 @@ pub struct Link {
     pub quality: LinkQuality,
     /// Round trip to the voice server, ms; `None` until the first measurement.
     pub rtt_ms: Option<u32>,
+    /// The connection dropped and LiveKit is getting it back (ADR-0086); voices pause meanwhile.
+    pub reconnecting: bool,
 }
 
 /// What the room needs from the engine.
@@ -192,9 +194,13 @@ impl VoiceRoom {
         // Participants already in the room were announced before we subscribed to
         // events; report them once up front.
         host.members_changed(members(&room));
+        // The event handler tells the link watcher of every drop and return, each in turn: a
+        // drop shorter than a measurement still reaches the panel.
+        let (relink, drops) = tokio::sync::mpsc::unbounded_channel();
         let link = AbortOnDrop(tauri::async_runtime::spawn(watch_link(
             Arc::clone(&room),
             Arc::clone(&host),
+            drops,
         )));
         let mic = Arc::new(Mutex::new(MicState {
             track,
@@ -208,6 +214,7 @@ impl VoiceRoom {
             host,
             params.playback_rate,
             Arc::clone(&mic),
+            relink,
         ));
         Ok(Self {
             room,
@@ -286,20 +293,35 @@ impl VoiceRoom {
 }
 
 /// Reports our connection while the room lives: LiveKit's quality rating and the round
-/// trip of the media path. Only changes go to the host.
-async fn watch_link(room: Arc<Room>, host: Arc<dyn RoomHost>) {
+/// trip of the media path, and whether it is coming back after a drop. Only changes go to the
+/// host.
+async fn watch_link(
+    room: Arc<Room>,
+    host: Arc<dyn RoomHost>,
+    mut drops: tokio::sync::mpsc::UnboundedReceiver<bool>,
+) {
     let mut last = None;
+    let mut reconnecting = false;
     let mut tick = tokio::time::interval(LINK_INTERVAL);
     loop {
-        tick.tick().await;
-        let rtt_ms = room
-            .get_stats()
-            .await
-            .ok()
-            .and_then(|s| rtt_ms(&s.subscriber_stats, &s.publisher_stats));
+        tokio::select! {
+            _ = tick.tick() => {}
+            Some(dropped) = drops.recv() => reconnecting = dropped,
+        }
+        // While it is being restored there is nothing to measure, and the panel must hear
+        // of it now, not after a round of stats.
+        let rtt_ms = if reconnecting {
+            None
+        } else {
+            room.get_stats()
+                .await
+                .ok()
+                .and_then(|s| rtt_ms(&s.subscriber_stats, &s.publisher_stats))
+        };
         let link = Link {
             quality: room.local_participant().connection_quality().into(),
             rtt_ms,
+            reconnecting,
         };
         if last != Some(link) {
             last = Some(link);
@@ -556,6 +578,17 @@ fn follow_cues(room: &Room, event: &RoomEvent, cues: &mut RoomCues, host: &dyn R
     }
 }
 
+/// A drop or a return goes to the link watcher (ADR-0086).
+fn tell_link(event: &RoomEvent, relink: &tokio::sync::mpsc::UnboundedSender<bool>) {
+    let reconnecting = match event {
+        RoomEvent::Reconnecting => true,
+        RoomEvent::Reconnected => false,
+        _ => return,
+    };
+    // Closed only when the watcher is gone with the room: nobody left to tell.
+    let _ = relink.send(reconnecting);
+}
+
 /// Waits for the moment, or forever when there is none.
 async fn until(moment: Option<Instant>) {
     match moment {
@@ -571,6 +604,7 @@ async fn handle_events(
     host: Arc<dyn RoomHost>,
     mut playback_rate: u32,
     mic: Arc<Mutex<MicState>>,
+    relink: tokio::sync::mpsc::UnboundedSender<bool>,
 ) {
     let mut voices: HashMap<String, Voice> = HashMap::new();
     let mut last_members = members(&room);
@@ -604,6 +638,7 @@ async fn handle_events(
             }
         };
         let Some(event) = event else { break };
+        tell_link(&event, &relink);
         follow_cues(&room, &event, &mut cues, host.as_ref());
         match event {
             RoomEvent::TrackPublished { publication, .. } => listen_if_microphone(&publication),
@@ -862,6 +897,69 @@ pub(crate) mod tests {
             camp.stop().await;
         });
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Passes on every link report.
+    struct LinkHost(tokio::sync::mpsc::UnboundedSender<Link>);
+
+    impl RoomHost for LinkHost {
+        fn voice_started(&self, _: &str) -> Option<SourceInput> {
+            None
+        }
+        fn voice_stopped(&self, _: &str) {}
+        fn members_changed(&self, _: Vec<RemoteMember>) {}
+        fn disconnected(&self, _: String) {}
+        fn link_changed(&self, link: Link) {
+            let _ = self.0.send(link);
+        }
+    }
+
+    /// The first report that `want` accepts, within a deadline.
+    async fn link_where(
+        links: &mut tokio::sync::mpsc::UnboundedReceiver<Link>,
+        want: impl Fn(&Link) -> bool,
+        what: &str,
+    ) -> Link {
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let link = links.recv().await.expect("the room is gone");
+                if want(&link) {
+                    return link;
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("no link report: {what}"))
+    }
+
+    /// ADR-0086: a drop and its end reach the panel, each one, for both ways LiveKit has of
+    /// getting a connection back (a resume, and a full reconnect with a new session).
+    #[test]
+    #[ignore = "needs a local LiveKit: `pnpm livekit`"]
+    fn a_dropped_connection_is_reported_until_it_is_back() {
+        tauri::async_runtime::block_on(async {
+            let (camp, dir, params) = camp_room("relink").await;
+            let (sender, mut links) = tokio::sync::mpsc::unbounded_channel();
+            let source = NativeAudioSource::new(AudioSourceOptions::default(), 48_000, 1, 0);
+            let room = VoiceRoom::connect(params, source, false, Arc::new(LinkHost(sender)))
+                .await
+                .expect("voice through the camp (is `pnpm livekit` running?)");
+            link_where(&mut links, |l| l.rtt_ms.is_some(), "a first ping").await;
+
+            for scenario in [
+                livekit::SimulateScenario::SignalReconnect,
+                livekit::SimulateScenario::FullReconnect,
+            ] {
+                room.room().simulate_scenario(scenario).await.unwrap();
+                let dropped = link_where(&mut links, |l| l.reconnecting, "the drop").await;
+                assert_eq!(dropped.rtt_ms, None, "no ping while it is being restored");
+                link_where(&mut links, |l| !l.reconnecting, "back again").await;
+            }
+
+            room.close().await;
+            camp.stop().await;
+            let _ = std::fs::remove_dir_all(dir);
+        });
     }
 
     /// ADR-0021 against the real LiveKit: someone sits down at the Lobby through the camp,
