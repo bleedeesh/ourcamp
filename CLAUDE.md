@@ -108,7 +108,9 @@ ADR-0109); стрим стоит серверу 20 Мбит/с в `stream_limit`
 время захвата и номер картинки (packet trailer; номер растёт только у новой картинки — отпечаток `fingerprint`),
 зритель показывает по времени захвата с задержкой до двух кадров (`stream/view/pacing.rs`) на каждом обновлении экрана,
 счётчики — только новые картинки; отчёты стримера и зрителя идут в `LinkReport` и пишутся в журнал сервера строками
-`[oc-server] stream …` (`journalctl -u ourcamp-server | grep stream`). Потолки вдвое
+`[oc-server] stream …` (`journalctl -u ourcamp-server | grep stream`). Картинки парами (Veyra) не теряются: нет
+минимального промежутка, ровные метки `Even`, повтор через 2,5 интервала (`stream/pace.rs`, ADR-0116). Окно стрима
+выводит только новую картинку в её момент, не каждое обновление экрана — иначе на NVIDIA мелькают чёрные полосы (ADR-0117). Потолки вдвое
 ниже, `OC_STREAM_BITRATE` в debug (ADR-0080). Место на диске: `pnpm slim` (ADR-0079).
 Контракт UI↔движок (`src/engine/engine.ts`, `src-tauri/src/commands.rs`) не менять без
 необходимости. Roadmap: `docs/roadmap.md` (M0–M8).

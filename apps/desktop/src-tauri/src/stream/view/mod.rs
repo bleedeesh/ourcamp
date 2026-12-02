@@ -386,17 +386,17 @@ impl Screen {
         self.surface.configure(self.painter.device(), &self.config);
     }
 
-    /// Draws the picture and puts it on the screen at the next refresh; whether it did.
-    fn draw(&self) -> bool {
+    /// Draws the picture and puts it on the screen at the next refresh.
+    fn draw(&self) {
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame)
             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 self.surface.configure(self.painter.device(), &self.config);
-                return false;
+                return;
             }
             // The window is covered, or the moment is unlucky: the next picture tries again.
-            _ => return false,
+            _ => return,
         };
         let view = frame
             .texture
@@ -404,7 +404,6 @@ impl Screen {
         self.painter
             .draw(&view, (self.config.width, self.config.height));
         self.painter.queue().present(frame);
-        true
     }
 }
 
@@ -416,10 +415,11 @@ fn surface_size(size: (u32, u32), most: u32) -> (u32, u32) {
 }
 
 /// Draws the pictures at their moments until told to stop (ADR-0115). A thread of its own:
-/// presenting waits for the screen's refresh, and nothing else should wait with it. While
-/// pictures wait, each refresh is drawn and shows the newest whose moment has come, so every
-/// picture stays on the screen for whole refreshes, as evenly as it was captured. With none
-/// waiting the thread sleeps.
+/// presenting waits for the screen's refresh, and nothing else should wait with it. The
+/// thread sleeps until the next picture's moment and puts it on the screen at the refresh
+/// after it, the newest of those whose moment has come. Only a new picture or a new size is
+/// presented (ADR-0117): a window presenting on every refresh gets a plane of its own on some
+/// screens, and going on and off it flashes black stripes.
 fn render_thread(
     target: VideoSurface,
     shared: &Shared,
@@ -441,26 +441,38 @@ fn render_thread(
     // Watching is not input: the screen must not go dark as if nobody were there.
     let _awake = KeepDisplayOn::new();
     loop {
-        let (due, size, waiting) = {
+        let (due, size) = {
             let mut mailbox = shared
-                .wake
-                .wait_while(
-                    shared
-                        .mailbox
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner),
-                    |m| !m.stop && m.pictures.is_empty() && m.size.is_none(),
-                )
+                .mailbox
+                .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            if mailbox.stop {
-                return;
+            loop {
+                if mailbox.stop {
+                    return;
+                }
+                let now = Instant::now();
+                let mut due = None;
+                while mailbox.pictures.front().is_some_and(|p| p.at <= now) {
+                    due = mailbox.pictures.pop_front();
+                }
+                if due.is_some() || mailbox.size.is_some() {
+                    break (due, mailbox.size.take());
+                }
+                // Until the next picture's moment, or until something comes.
+                mailbox = match mailbox.pictures.front().map(|p| p.at - now) {
+                    Some(wait) => {
+                        shared
+                            .wake
+                            .wait_timeout(mailbox, wait)
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .0
+                    }
+                    None => shared
+                        .wake
+                        .wait(mailbox)
+                        .unwrap_or_else(PoisonError::into_inner),
+                };
             }
-            let now = Instant::now();
-            let mut due = None;
-            while mailbox.pictures.front().is_some_and(|p| p.at <= now) {
-                due = mailbox.pictures.pop_front();
-            }
-            (due, mailbox.size.take(), !mailbox.pictures.is_empty())
         };
         if let Some(size) = size {
             screen.resize(size);
@@ -468,7 +480,7 @@ fn render_thread(
         if let Some(due) = &due {
             screen.painter.upload(&due.picture);
         }
-        let presented = screen.draw();
+        screen.draw();
         if due.is_some_and(|d| d.new) {
             let now = Instant::now();
             shared
@@ -477,10 +489,6 @@ fn render_thread(
                 .unwrap_or_else(PoisonError::into_inner)
                 .steps
                 .shown(now);
-        }
-        if waiting && !presented {
-            // Nothing paces the loop while the window is covered.
-            std::thread::sleep(Duration::from_millis(4));
         }
     }
 }
