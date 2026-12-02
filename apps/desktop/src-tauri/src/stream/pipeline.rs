@@ -1572,6 +1572,9 @@ mod tests {
             .unwrap();
             let track = viewer.track().await;
             let ceiling = bitrate(q(720, 60));
+            // The encoder and the estimate of the line find their pace first: on a slow runner the
+            // first seconds come at half the rate.
+            watch(&track, 2).await;
             let (before, size) = watch(&track, 3).await;
             assert_eq!(size, (1280, 720), "before");
 
@@ -1594,9 +1597,15 @@ mod tests {
                 short / 8,
                 after / 3
             );
+            // What was taken away before (ADR-0065) was the frame rate: 30. A slow runner's
+            // software encoder gives some 50 of the 60, so the line is drawn between.
             assert!(
-                before >= 150 && after >= 150,
+                before >= 120 && after >= 120,
                 "60 fps: {before}, {after} in 3 s"
+            );
+            assert!(
+                short >= 280,
+                "the frame rate stays on the short line: {short} in 8 s"
             );
             let said = viewer.said.try_recv();
             assert!(said.is_err(), "nothing but setting up is said: {said:?}");
