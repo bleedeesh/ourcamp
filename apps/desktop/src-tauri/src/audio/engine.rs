@@ -919,7 +919,9 @@ impl Engine {
         members: &[MemberSpec],
     ) -> Result<(), EngineError> {
         let _transition = self.transitions.lock().await;
-        self.close_session().await?;
+        // Going somewhere, not leaving: the windows keep the list they have (the camp's
+        // presence) until the new room reports its own, rather than an empty one in between.
+        self.close_session(Closing::Switch).await?;
         // The channel's microphone needs the tap, and a device is opened by one at a time.
         self.end_check();
 
@@ -1046,7 +1048,7 @@ impl Engine {
     pub async fn leave_channel(&self) -> Result<(), EngineError> {
         let _transition = self.transitions.lock().await;
         let was_in = self.lock().session.is_some();
-        let closed = self.close_session().await;
+        let closed = self.close_session(Closing::Leave).await;
         if was_in {
             self.lock().play(Cue::Left);
         }
@@ -1054,7 +1056,7 @@ impl Engine {
         closed
     }
 
-    async fn close_session(&self) -> Result<(), EngineError> {
+    async fn close_session(&self, closing: Closing) -> Result<(), EngineError> {
         let session = {
             let mut live = self.lock();
             live.local_level = None;
@@ -1065,7 +1067,9 @@ impl Engine {
         }
         let mut live = self.lock();
         let result = live.clear_voices().map_err(mixer_error);
-        live.announce(Vec::new());
+        if closing == Closing::Leave {
+            live.announce(Vec::new());
+        }
         live.announce_stream(false, None);
         result
     }
@@ -1496,6 +1500,15 @@ impl RoomHost for Host {
             .check_again();
         });
     }
+}
+
+/// Why a session closes: the windows hear "nobody here" only when you leave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Closing {
+    /// Out of voice.
+    Leave,
+    /// Into another channel: its room announces who is there once it connects.
+    Switch,
 }
 
 #[cfg(test)]
