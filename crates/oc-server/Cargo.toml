@@ -1,6 +1,6 @@
 [package]
 name = "oc-server"
-version = "0.1.7"
+version = "0.1.8"
 description = "OurCamp Server: the camp a user hosts — API, invites, TLS, voice rooms (ADR-0016)."
 edition.workspace = true
 rust-version.workspace = true
