@@ -27,7 +27,10 @@ No accounts, no central service: you run the server, your friends join with a li
 - **Clear sound:** Opus 48 kHz with FEC and RED, echo cancellation, DeepFilterNet3 noise suppression, automatic gain.
 - **Per-person volume from 0 to 200 %**, separate volume for a stream's sound.
 - **Text chat** with photos, GIFs and link previews, in its own window.
-- **Roles and moderation:** owner, admins, moderators; move people by dragging, kick, mute.
+- **Overlay over games:** who is in your channel and who is talking, your microphone and sound, your stream's frame
+  rate. Clicks go through it, and it never shows up in your own stream.
+- **Roles and moderation:** owner, admins, moderators; channels from the app, closed channels, move people by
+  dragging, kick, mute.
 - **Your server, your data:** a person is a key on their device, the server keeps its own chat and avatars.
 - **Signed auto-updates** of the app and the server window, installed only when you click.
 
