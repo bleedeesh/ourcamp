@@ -55,8 +55,8 @@ export function kindTitle(kind: AddressKind): string {
 
 function ports(): string {
   return tr(
-    "Порты 7780 и 7881 (TCP), 7780 и 7882 (UDP) должны быть открыты.",
-    "Ports 7780 and 7881 (TCP), 7780 and 7882 (UDP) must be open.",
+    "Порты 7780 и 7881 (TCP), 7882 (UDP) должны быть открыты.",
+    "Ports 7780 and 7881 (TCP), 7882 (UDP) must be open.",
   );
 }
 
@@ -128,8 +128,8 @@ export function portsLine(ports: Ports | null): { text: string; warn: boolean } 
     case "failed":
       return {
         text: tr(
-          `Не получилось открыть порты: ${ports.message}. Откройте 7780 и 7881 (TCP), 7780 и 7882 (UDP) в настройках роутера вручную.`,
-          `Couldn’t open the ports: ${ports.message}. Open 7780 and 7881 (TCP), 7780 and 7882 (UDP) in the router’s settings yourself.`,
+          `Не получилось открыть порты: ${ports.message}. Откройте 7780 и 7881 (TCP), 7882 (UDP) в настройках роутера вручную.`,
+          `Couldn’t open the ports: ${ports.message}. Open 7780 and 7881 (TCP), 7882 (UDP) in the router’s settings yourself.`,
         ),
         warn: true,
       };
