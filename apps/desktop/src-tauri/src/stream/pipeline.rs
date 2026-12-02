@@ -2,11 +2,9 @@
 //! size, NV12 for the encoder, encoded frames to the SDK. The encoder is tied to that
 //! thread (COM); only the capture callback and the published source cross it.
 //!
-//! A second, light layer has a thread of its own and works only while a viewer asks for it
-//! (ADR-0065): a slow encoder there must not cost the full layer its frames.
-//!
-//! The full layer goes straight to each viewer over a connection of its own; only the light
-//! layer is in the room, for a viewer no connection reaches (ADR-0081, `super::direct`).
+//! One track in the room, at the size and frame rate the streamer chose: the camp hands it to
+//! every viewer (ADR-0114). Only the bitrate follows the streamer's line, and never below half
+//! the ceiling (`super::rate`).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
@@ -36,15 +34,15 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindow};
 
-use super::direct::send::{broadcast, Layers, Steering};
 use super::mf::{EncoderChoice, EncoderSettings, H264Encoder};
 use super::pace::Pace;
 use super::preview::Preview;
+use super::rate::full_target;
 use super::sound::{Com, StreamSound};
 use super::wgc::{screen_monitor, Picture, Target, WindowCapture};
 use super::{
-    bitrate, bitrate_override, light_bitrate, light_quality, Sending, SourceKind, StreamQuality,
-    StreamSource, FULL_TRACK, LIGHT_TRACK, STREAM_SOURCE,
+    bitrate, bitrate_override, Sending, SourceKind, StreamQuality, StreamSource, STREAM_SOURCE,
+    STREAM_TRACK,
 };
 
 /// The first frame must come within this, or the source is not there to capture.
@@ -399,27 +397,10 @@ pub fn list_sources() -> Vec<StreamSource> {
 /// What the stream's thread says when it is ready to go.
 struct Ready {
     source: NativeVideoSource,
-    light: NativeVideoSource,
     encoder: String,
 }
 
-impl Ready {
-    /// Tracks of the two sources for the direct connections; the light one goes in the room
-    /// too, on a track of its own.
-    fn layers(&self, quality: StreamQuality) -> Layers {
-        let track = |name, source: &NativeVideoSource| {
-            LocalVideoTrack::create_video_track(name, RtcVideoSource::Native(source.clone()))
-                .rtc_track()
-        };
-        Layers {
-            full: track(FULL_TRACK, &self.source),
-            ceiling: ceiling(quality, quality.height),
-            fps: quality.fps,
-        }
-    }
-}
-
-/// One video track of the stream, as the room should know it.
+/// The stream's track, as the room should know it.
 fn stream_options(max_bitrate: u32, fps: u32) -> TrackPublishOptions {
     TrackPublishOptions {
         source: STREAM_SOURCE,
@@ -437,15 +418,14 @@ fn stream_options(max_bitrate: u32, fps: u32) -> TrackPublishOptions {
     }
 }
 
-/// Puts one video track of the stream in the room.
-async fn publish_layer(
+/// Puts the stream's track in the room.
+async fn publish(
     room: &Room,
-    name: &str,
     source: NativeVideoSource,
     max_bitrate: u32,
     fps: u32,
 ) -> Result<LocalTrackPublication, String> {
-    let track = LocalVideoTrack::create_video_track(name, RtcVideoSource::Native(source));
+    let track = LocalVideoTrack::create_video_track(STREAM_TRACK, RtcVideoSource::Native(source));
     room.local_participant()
         .publish_track(LocalTrack::Video(track), stream_options(max_bitrate, fps))
         .await
@@ -457,14 +437,8 @@ pub struct ScreenStream {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     room: Arc<Room>,
-    /// The light layer's track in the room: only the stream's sign there (ADR-0081); no
-    /// pictures go in it (ADR-0110).
-    light_sid: livekit::id::TrackSid,
-    /// The direct connections to viewers, and how to end them with a goodbye.
-    direct: Option<(oneshot::Sender<()>, tauri::async_runtime::JoinHandle<()>)>,
-    /// What the streamer steers the full layer by, for the tests to look at.
-    #[cfg(test)]
-    steering: Arc<Steering>,
+    /// The stream's track in the room (ADR-0114).
+    track_sid: livekit::id::TrackSid,
     ended: Option<oneshot::Receiver<()>>,
     sound: Option<StreamSound>,
     sound_problem: Option<String>,
@@ -475,21 +449,19 @@ pub struct ScreenStream {
 
 impl ScreenStream {
     /// Starts streaming a screen or window to the viewers in `room`, with its `sound` if
-    /// asked. Without sound is still a stream: see [`Self::sound_problem`]. `stun` is the
-    /// camp's (ADR-0081).
+    /// asked. Without sound is still a stream: see [`Self::sound_problem`].
     ///
     /// # Errors
     /// The source is gone, no encoder works, or the room refused the track (forbidden to
     /// speak, ADR-0028); as text for the UI.
     pub async fn start(
         room: Arc<Room>,
-        stun: Option<String>,
         kind: SourceKind,
         id: u64,
         quality: StreamQuality,
         sound: bool,
     ) -> Result<Self, String> {
-        let mut stream = Self::run(room, stun, quality, EncoderChoice::Best, move || {
+        let mut stream = Self::run(room, quality, EncoderChoice::Best, move || {
             Ok(Box::new(Desktop::open(kind, id, quality)?) as Box<dyn Frames>)
         })
         .await?;
@@ -525,14 +497,12 @@ impl ScreenStream {
 
     async fn run(
         room: Arc<Room>,
-        stun: Option<String>,
         quality: StreamQuality,
         choice: EncoderChoice,
         open: impl FnOnce() -> Result<Box<dyn Frames>, String> + Send + 'static,
     ) -> Result<Self, String> {
         let stop = Arc::new(AtomicBool::new(false));
         let go = Arc::new(AtomicBool::new(false));
-        let steering = Arc::new(Steering::default());
         let sending = Arc::new(Sending::default());
         let preview = Arc::new(Preview::default());
         let (ready_tx, ready_rx) = oneshot::channel();
@@ -540,10 +510,9 @@ impl ScreenStream {
         let thread = std::thread::Builder::new()
             .name("oc-stream".into())
             .spawn({
-                let (stop, go, steering, sending, preview) = (
+                let (stop, go, sending, preview) = (
                     Arc::clone(&stop),
                     Arc::clone(&go),
-                    Arc::clone(&steering),
                     Arc::clone(&sending),
                     Arc::clone(&preview),
                 );
@@ -551,7 +520,7 @@ impl ScreenStream {
                     // Dropped when the thread ends, whatever ended it.
                     let _ended = ended_tx;
                     stream_thread(
-                        open, quality, choice, &stop, &go, &steering, &sending, &preview, ready_tx,
+                        open, quality, choice, &stop, &go, &sending, &preview, ready_tx,
                     );
                 }
             })
@@ -572,14 +541,11 @@ impl ScreenStream {
             }
         };
         eprintln!("[oc-stream] encoder: {}", ready.encoder);
-        let light = light_quality(quality);
-        let layers = ready.layers(quality);
-        let light_publication = match publish_layer(
+        let publication = match publish(
             &room,
-            LIGHT_TRACK,
-            ready.light,
-            light_bitrate(quality),
-            light.fps,
+            ready.source,
+            ceiling(quality, quality.height),
+            quality.fps,
         )
         .await
         {
@@ -590,22 +556,11 @@ impl ScreenStream {
             }
         };
         go.store(true, Ordering::Relaxed);
-        let (direct_stop, direct_stopped) = oneshot::channel();
-        let direct = tauri::async_runtime::spawn(broadcast(
-            Arc::clone(&room),
-            layers,
-            Arc::clone(&steering),
-            stun,
-            direct_stopped,
-        ));
         Ok(Self {
             stop,
             thread: Some(thread),
             room,
-            light_sid: light_publication.sid(),
-            direct: Some((direct_stop, direct)),
-            #[cfg(test)]
-            steering,
+            track_sid: publication.sid(),
             ended: Some(ended),
             sound: None,
             sound_problem: None,
@@ -625,11 +580,6 @@ impl ScreenStream {
         if let Some(sound) = self.sound.take() {
             sound.stop().await;
         }
-        // Viewers hear the goodbye before the pictures stop.
-        if let Some((stop, task)) = self.direct.take() {
-            let _ = stop.send(());
-            let _ = task.await;
-        }
         self.stop.store(true, Ordering::Relaxed);
         if let Some(thread) = self.thread.take() {
             let _ = tauri::async_runtime::spawn_blocking(move || thread.join()).await;
@@ -637,7 +587,7 @@ impl ScreenStream {
         if let Err(e) = self
             .room
             .local_participant()
-            .unpublish_track(&self.light_sid)
+            .unpublish_track(&self.track_sid)
             .await
         {
             eprintln!("[oc-stream] unpublish: {e}");
@@ -732,22 +682,19 @@ impl Encoding {
     }
 
     /// One picture encoded and on its way, with its time. `key` is the wish for a key frame,
-    /// until met. The rate is the streamer's own look at every direct connection (ADR-0081),
-    /// not their requests: from several connections they would only overwrite each other.
+    /// until met. The rate follows what `WebRTC` finds on the streamer's line to the camp, between
+    /// half the ceiling and the ceiling (ADR-0114).
     fn send(
         &mut self,
         frame: &I420Buffer,
         timestamp: i64,
         source: &NativeVideoSource,
         key: &mut bool,
-        steering: &Steering,
     ) -> Result<(), String> {
-        *key |= source.take_keyframe_request() | steering.full_key.swap(false, Ordering::Relaxed);
-        let target = match steering.full_target.load(Ordering::Relaxed) {
-            0 => None,
-            target => Some(target.min(self.bitrate)),
-        };
-        if let Some(target) = target.map(|t| t.max(MIN_BITRATE)) {
+        *key |= source.take_keyframe_request();
+        if let Some(rate) = source.take_rate_control_request() {
+            let estimate = u32::try_from(rate.target_bitrate_bps).unwrap_or(u32::MAX);
+            let target = full_target(self.bitrate, [estimate]).max(MIN_BITRATE);
             if target != self.applied {
                 self.encoder.set_bitrate(target);
                 self.applied = target;
@@ -787,7 +734,6 @@ fn stream_thread(
     choice: EncoderChoice,
     stop: &AtomicBool,
     go: &AtomicBool,
-    steering: &Steering,
     sending: &Sending,
     preview: &Preview,
     ready: oneshot::Sender<Result<Ready, String>>,
@@ -826,17 +772,10 @@ fn stream_thread(
         }
     };
     let source = NativeVideoSource::new_encoded(VideoResolution { width, height });
-    let light = light_quality(quality);
-    let (light_width, light_height) = fit(width, height, light);
-    let light_source = NativeVideoSource::new_encoded(VideoResolution {
-        width: light_width,
-        height: light_height,
-    });
     let name = encoding.encoder.name().to_owned();
     if ready
         .send(Ok(Ready {
             source: source.clone(),
-            light: light_source.clone(),
             encoder: name,
         }))
         .is_err()
@@ -861,7 +800,6 @@ fn stream_thread(
         choice,
         stop,
         started,
-        steering,
         sending,
         preview,
     );
@@ -929,7 +867,6 @@ fn pump(
     choice: EncoderChoice,
     stop: &AtomicBool,
     started: Instant,
-    steering: &Steering,
     sending: &Sending,
     preview: &Preview,
 ) {
@@ -1005,7 +942,7 @@ fn pump(
             }
             key = true;
         }
-        if let Err(e) = encoding.send(frame, stamps.of(at), source, &mut key, steering) {
+        if let Err(e) = encoding.send(frame, stamps.of(at), source, &mut key) {
             eprintln!("[oc-stream] {e}");
             return;
         }
@@ -1045,11 +982,8 @@ fn start_failed(e: impl std::fmt::Display) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::direct::signal::Signal;
     use super::*;
-    use crate::voice::room::AbortOnDrop;
-    use livekit::webrtc::peer_connection::PeerConnection;
-    use livekit::webrtc::video_track::RtcVideoTrack;
+    use livekit::track::RemoteVideoTrack;
 
     const fn q(height: u32, fps: u32) -> StreamQuality {
         StreamQuality { height, fps }
@@ -1274,124 +1208,6 @@ mod tests {
         streamer: Arc<Room>,
         viewer: Arc<Room>,
         events: tokio::sync::mpsc::UnboundedReceiver<livekit::RoomEvent>,
-        /// The camp's STUN (ADR-0081).
-        stun: Option<String>,
-    }
-
-    /// The viewer's end of a direct stream, as the app's viewer does it: says it watches,
-    /// answers the offer, passes candidates (ADR-0081).
-    struct DirectViewer {
-        /// The picture's track, once the connection has it.
-        tracks: tokio::sync::mpsc::UnboundedReceiver<RtcVideoTrack>,
-        /// The connection, once there is one, for its numbers.
-        connections: tokio::sync::mpsc::UnboundedReceiver<PeerConnection>,
-        /// What the streamer said besides setting up.
-        said: tokio::sync::mpsc::UnboundedReceiver<Signal>,
-        _task: AbortOnDrop,
-    }
-
-    impl DirectViewer {
-        /// Starts watching. `answers: false` is a viewer no connection reaches.
-        async fn watch(audience: &Audience, answers: bool) -> Self {
-            use super::super::direct::peer::{candidate_signal, received, send, PeerEvent};
-            use super::super::direct::receive::{answer, Incoming};
-            use super::super::direct::WATCHING;
-            use livekit::webrtc::peer_connection::TrackEvent;
-            use livekit::webrtc::prelude::MediaStreamTrack;
-            use std::collections::HashMap;
-
-            let room = Arc::clone(&audience.viewer);
-            let streamer = audience.streamer.local_participant().identity();
-            let stun = audience.stun.clone();
-            let mut events = room.subscribe();
-            room.local_participant()
-                .set_attributes(HashMap::from([(WATCHING.to_owned(), streamer.to_string())]))
-                .await
-                .unwrap();
-            let (track_tx, tracks) = tokio::sync::mpsc::unbounded_channel();
-            let (connection_tx, connections) = tokio::sync::mpsc::unbounded_channel();
-            let (said_tx, said) = tokio::sync::mpsc::unbounded_channel();
-            let task = tauri::async_runtime::spawn(async move {
-                let (peer_tx, mut peer_events) = tokio::sync::mpsc::unbounded_channel();
-                let mut incoming: Option<Incoming> = None;
-                loop {
-                    tokio::select! {
-                        event = events.recv() => {
-                            let Some(event) = event else { return };
-                            let Some((from, signal)) = received(&event) else { continue };
-                            if from != streamer {
-                                continue;
-                            }
-                            match signal {
-                                Signal::Offer { session, sdp } if answers => {
-                                    let made = answer(
-                                        &room, &streamer, session, &sdp, stun.as_deref(), &peer_tx,
-                                    )
-                                    .await
-                                    .unwrap();
-                                    let _ = connection_tx.send(made.peer.connection.clone());
-                                    incoming = Some(made);
-                                }
-                                Signal::Ice { mid, line, candidate, .. } => {
-                                    if let Some(incoming) = &incoming {
-                                        incoming.peer.add_candidate(&mid, line, &candidate).await;
-                                    }
-                                }
-                                other => {
-                                    let _ = said_tx.send(other);
-                                }
-                            }
-                        }
-                        Some((session, event)) = peer_events.recv() => match event {
-                            PeerEvent::Candidate(candidate) => {
-                                send(&room, &streamer, &candidate_signal(session, &candidate)).await;
-                            }
-                            PeerEvent::Track(TrackEvent { track: MediaStreamTrack::Video(track), .. }) => {
-                                let _ = track_tx.send(track);
-                            }
-                            PeerEvent::Track(_) | PeerEvent::State(_) => {}
-                        },
-                    }
-                }
-            });
-            Self {
-                tracks,
-                connections,
-                said,
-                _task: AbortOnDrop(task),
-            }
-        }
-
-        /// What the streamer says next, besides candidates and to a viewer that answers its
-        /// offers.
-        async fn next_said(&mut self) -> Signal {
-            tokio::time::timeout(Duration::from_secs(20), self.said.recv())
-                .await
-                .expect("the streamer says something")
-                .unwrap()
-        }
-
-        async fn track(&mut self) -> RtcVideoTrack {
-            tokio::time::timeout(Duration::from_secs(15), self.tracks.recv())
-                .await
-                .expect("the picture comes on the direct connection")
-                .unwrap()
-        }
-
-        /// Bytes of picture received so far.
-        async fn received(connection: &PeerConnection) -> u64 {
-            use livekit::webrtc::stats::RtcStats;
-            connection
-                .get_stats()
-                .await
-                .unwrap()
-                .into_iter()
-                .filter_map(|s| match s {
-                    RtcStats::InboundRtp(rtp) => Some(rtp.inbound.bytes_received),
-                    _ => None,
-                })
-                .sum()
-        }
     }
 
     impl Audience {
@@ -1423,8 +1239,33 @@ mod tests {
                 streamer: Arc::new(streamer),
                 viewer: Arc::new(viewer),
                 events,
-                stun: super::super::stun_url(&params.url),
             }
+        }
+
+        /// The stream's next track as the viewer gets it through the camp (ADR-0114). The
+        /// streamer's, by identity: every camp in these tests has its room `c0` on one LiveKit,
+        /// where someone from another test may still count as present with a dead track.
+        async fn stream_track(&mut self) -> RemoteVideoTrack {
+            use livekit::track::RemoteTrack;
+            let streamer = self.streamer.local_participant().identity();
+            tokio::time::timeout(Duration::from_secs(15), async {
+                loop {
+                    if let Some(livekit::RoomEvent::TrackSubscribed {
+                        track: RemoteTrack::Video(track),
+                        publication,
+                        participant,
+                    }) = self.events.recv().await
+                    {
+                        if participant.identity() == streamer && publication.name() == STREAM_TRACK
+                        {
+                            assert_eq!(publication.source(), STREAM_SOURCE);
+                            return track;
+                        }
+                    }
+                }
+            })
+            .await
+            .expect("the viewer gets the stream's track")
         }
 
         async fn leave(self) {
@@ -1435,12 +1276,27 @@ mod tests {
         }
     }
 
+    /// Bytes of picture the viewer has received on `track` so far.
+    async fn received(track: &RemoteVideoTrack) -> u64 {
+        use livekit::webrtc::stats::RtcStats;
+        track
+            .get_stats()
+            .await
+            .unwrap()
+            .into_iter()
+            .filter_map(|s| match s {
+                RtcStats::InboundRtp(rtp) => Some(rtp.inbound.bytes_received),
+                _ => None,
+            })
+            .sum()
+    }
+
     /// How many frames decode in `seconds`, and their size.
-    async fn watch(track: &RtcVideoTrack, seconds: u64) -> (u32, (u32, u32)) {
+    async fn watch(track: &RemoteVideoTrack, seconds: u64) -> (u32, (u32, u32)) {
         use futures_util::StreamExt;
         use livekit::webrtc::video_stream::native::NativeVideoStream;
 
-        let mut decoded = NativeVideoStream::new(track.clone());
+        let mut decoded = NativeVideoStream::new(track.rtc_track());
         let mut count = 0;
         let mut size = (0, 0);
         let _ = tokio::time::timeout(Duration::from_secs(seconds), async {
@@ -1473,11 +1329,9 @@ mod tests {
     #[ignore = "needs a local LiveKit: `pnpm livekit`"]
     fn a_picture_that_does_not_change_still_reaches_a_viewer() {
         tauri::async_runtime::block_on(async {
-            let room = Audience::gather("stream-still").await;
-            let mut viewer = DirectViewer::watch(&room, true).await;
+            let mut room = Audience::gather("stream-still").await;
             let stream = ScreenStream::run(
                 Arc::clone(&room.streamer),
-                room.stun.clone(),
                 q(720, 30),
                 EncoderChoice::Best,
                 || {
@@ -1489,7 +1343,7 @@ mod tests {
             )
             .await
             .unwrap();
-            let track = viewer.track().await;
+            let track = room.stream_track().await;
             let _ = watch(&track, 1).await;
             let (count, size) = watch(&track, 3).await;
             assert_eq!(size, (1280, 720));
@@ -1499,51 +1353,37 @@ mod tests {
         });
     }
 
-    /// A direct connection starts at the ceiling (ADR-0081), so the full layer is steered to
-    /// near it and the pictures arrive at that rate within seconds: no climbing like in the
-    /// room (ADR-0062, 0067). Noise, not stripes: stripes squeeze to ~150 kbit/s and would pass
-    /// on the start bitrate alone (ADR-0092).
+    /// Through the camp the picture keeps the size and frame rate the streamer chose, and its
+    /// bitrate: never below half the ceiling, the floor of a slow line (ADR-0114). Noise, not
+    /// stripes: stripes squeeze to ~150 kbit/s and would say nothing about the rate (ADR-0092).
     #[test]
     #[ignore = "needs LiveKit: pnpm livekit"]
-    fn a_stream_gets_its_bitrate_at_once() {
+    fn a_stream_through_the_camp_keeps_the_chosen_picture() {
         tauri::async_runtime::block_on(async {
-            let room = Audience::gather("stream-ramp").await;
-            let mut viewer = DirectViewer::watch(&room, true).await;
+            let mut room = Audience::gather("stream-ramp").await;
             let stream = ScreenStream::run(
                 Arc::clone(&room.streamer),
-                room.stun.clone(),
                 q(720, 60),
                 EncoderChoice::Best,
                 || Ok(Box::new(Noise::new(1280, 720)) as Box<dyn Frames>),
             )
             .await
             .unwrap();
-            let track = viewer.track().await;
-            let connection = viewer.connections.recv().await.unwrap();
-            let _ = watch(&track, 1).await;
+            let track = room.stream_track().await;
+            // The encoder and the estimate of the line find their pace first.
+            let _ = watch(&track, 2).await;
             let ceiling = f64::from(bitrate(q(720, 60)));
-            let mut target = 0.0;
-            for _ in 0..16 {
-                target = f64::from(stream.steering.full_target.load(Ordering::Relaxed));
-                if target > ceiling * 0.8 {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(250)).await;
-            }
-            let before = DirectViewer::received(&connection).await;
-            tokio::time::sleep(Duration::from_secs(2)).await;
-            let arrived = DirectViewer::received(&connection).await - before;
-            eprintln!(
-                "target {target} of {ceiling}, {} bit/s arrived",
-                arrived * 4
-            );
-            assert!(target > ceiling * 0.8, "target {target} of {ceiling}");
-            // Noise fills any bitrate, so this is the stream itself at its ceiling, in its
-            // first seconds — not the start bitrate the connection was told (ADR-0092).
+            let before = received(&track).await;
+            let (frames, size) = watch(&track, 3).await;
+            let arrived = received(&track).await - before;
             #[allow(clippy::cast_precision_loss)]
-            let arrived_bps = (arrived * 4) as f64;
+            let arrived_bps = (arrived * 8) as f64 / 3.0;
+            eprintln!("{frames} frames in 3 s at {size:?}, {arrived_bps:.0} bit/s of {ceiling}");
+            assert_eq!(size, (1280, 720));
+            // A slow runner's software encoder gives some 50 of the 60.
+            assert!(frames >= 120, "60 fps: {frames} in 3 s");
             assert!(
-                arrived_bps > ceiling * 0.8,
+                arrived_bps > ceiling * 0.4,
                 "{arrived_bps} bit/s arrived of {ceiling}"
             );
             stream.stop().await;
@@ -1551,133 +1391,27 @@ mod tests {
         });
     }
 
-    /// The line to a viewer falls far below the stream and comes back: the picture keeps the
-    /// size and frame rate the streamer chose all along, only the bitrate gives (ADR-0109).
-    #[test]
-    #[ignore = "needs LiveKit: pnpm livekit"]
-    fn a_short_line_costs_bitrate_not_the_chosen_picture() {
-        use super::super::direct::rate::floor;
-
-        tauri::async_runtime::block_on(async {
-            let room = Audience::gather("stream-short-line").await;
-            let mut viewer = DirectViewer::watch(&room, true).await;
-            let stream = ScreenStream::run(
-                Arc::clone(&room.streamer),
-                room.stun.clone(),
-                q(720, 60),
-                EncoderChoice::Best,
-                || Ok(Box::new(Noise::new(1280, 720)) as Box<dyn Frames>),
-            )
-            .await
-            .unwrap();
-            let track = viewer.track().await;
-            let ceiling = bitrate(q(720, 60));
-            // The encoder and the estimate of the line find their pace first: on a slow runner the
-            // first seconds come at half the rate.
-            watch(&track, 2).await;
-            let (before, size) = watch(&track, 3).await;
-            assert_eq!(size, (1280, 720), "before");
-
-            stream
-                .steering
-                .line_cap
-                .store(ceiling / 5, Ordering::Relaxed);
-            let (short, size) = watch(&track, 8).await;
-            let target = stream.steering.full_target.load(Ordering::Relaxed);
-            assert_eq!(size, (1280, 720), "on the short line");
-            assert_eq!(target, floor(ceiling), "the bitrate gives");
-
-            stream.steering.line_cap.store(0, Ordering::Relaxed);
-            tokio::time::sleep(Duration::from_secs(5)).await;
-            let (after, size) = watch(&track, 3).await;
-            assert_eq!(size, (1280, 720), "after");
-            eprintln!(
-                "fps: {} before, {} on the short line, {} after; target {target} of {ceiling}",
-                before / 3,
-                short / 8,
-                after / 3
-            );
-            // What was taken away before (ADR-0065) was the frame rate: 30. A slow runner's
-            // software encoder gives some 50 of the 60, so the line is drawn between.
-            assert!(
-                before >= 120 && after >= 120,
-                "60 fps: {before}, {after} in 3 s"
-            );
-            assert!(
-                short >= 280,
-                "the frame rate stays on the short line: {short} in 8 s"
-            );
-            let said = viewer.said.try_recv();
-            assert!(said.is_err(), "nothing but setting up is said: {said:?}");
-            stream.stop().await;
-            room.leave().await;
-        });
-    }
-
-    /// A stream that stops and starts again reaches the viewer who kept its window: whoever
-    /// still says they watch gets a new offer (ADR-0110).
+    /// A stream that stops and starts again reaches the viewer who kept its window: a new
+    /// track in the room, taken like the first.
     #[test]
     #[ignore = "needs LiveKit: pnpm livekit"]
     fn a_stream_started_again_reaches_the_viewer_who_stayed() {
         tauri::async_runtime::block_on(async {
-            let room = Audience::gather("stream-again").await;
-            let mut viewer = DirectViewer::watch(&room, true).await;
-            let start = || {
-                ScreenStream::run(
-                    Arc::clone(&room.streamer),
-                    room.stun.clone(),
-                    q(720, 30),
-                    EncoderChoice::Best,
-                    || Ok(Box::new(Stripes::new(1280, 720)) as Box<dyn Frames>),
-                )
+            let mut room = Audience::gather("stream-again").await;
+            let start = |streamer: Arc<Room>| {
+                ScreenStream::run(streamer, q(720, 30), EncoderChoice::Best, || {
+                    Ok(Box::new(Stripes::new(1280, 720)) as Box<dyn Frames>)
+                })
             };
-            let stream = start().await.unwrap();
-            let (frames, _) = watch(&viewer.track().await, 2).await;
+            let stream = start(Arc::clone(&room.streamer)).await.unwrap();
+            let (frames, _) = watch(&room.stream_track().await, 2).await;
             assert!(frames > 0, "the first time");
             stream.stop().await;
-            let said = viewer.next_said().await;
-            assert!(matches!(said, Signal::Bye { .. }), "{said:?}");
 
-            let stream = start().await.unwrap();
-            let (frames, size) = watch(&viewer.track().await, 2).await;
+            let stream = start(Arc::clone(&room.streamer)).await.unwrap();
+            let (frames, size) = watch(&room.stream_track().await, 2).await;
             assert!(frames > 0, "again");
             assert_eq!(size, (1280, 720));
-            stream.stop().await;
-            room.leave().await;
-        });
-    }
-
-    /// A viewer no direct connection reaches hears so, and the streamer tries again with a
-    /// new offer: nothing goes round through the camp (ADR-0110).
-    #[test]
-    #[ignore = "needs LiveKit: pnpm livekit"]
-    fn a_viewer_no_connection_reaches_is_tried_again() {
-        tauri::async_runtime::block_on(async {
-            let room = Audience::gather("stream-relay").await;
-            let mut viewer = DirectViewer::watch(&room, false).await;
-            let stream = ScreenStream::run(
-                Arc::clone(&room.streamer),
-                room.stun.clone(),
-                q(720, 30),
-                EncoderChoice::Best,
-                || Ok(Box::new(Stripes::new(1280, 720)) as Box<dyn Frames>),
-            )
-            .await
-            .unwrap();
-            let Signal::Offer { session: first, .. } = viewer.next_said().await else {
-                panic!("an offer first");
-            };
-            let said = viewer.next_said().await;
-            assert_eq!(
-                said,
-                Signal::Relay { session: first },
-                "the first try fails"
-            );
-            let said = viewer.next_said().await;
-            assert!(
-                matches!(said, Signal::Offer { session, .. } if session != first),
-                "{said:?}"
-            );
             stream.stop().await;
             room.leave().await;
         });
@@ -1838,8 +1572,7 @@ mod tests {
     #[ignore = "needs a desktop and a local LiveKit: `pnpm livekit`"]
     fn the_real_screen_reaches_a_viewer_at_speed() {
         tauri::async_runtime::block_on(async {
-            let room = Audience::gather("stream-real").await;
-            let mut viewer = DirectViewer::watch(&room, true).await;
+            let mut room = Audience::gather("stream-real").await;
             let screen = list_sources()
                 .into_iter()
                 .find(|s| s.kind == SourceKind::Screen)
@@ -1854,7 +1587,6 @@ mod tests {
                 .unwrap_or((1080, 60));
             let stream = ScreenStream::start(
                 Arc::clone(&room.streamer),
-                room.stun.clone(),
                 screen.kind,
                 screen.id,
                 q(height, fps),
@@ -1862,7 +1594,7 @@ mod tests {
             )
             .await
             .unwrap();
-            let track = viewer.track().await;
+            let track = room.stream_track().await;
             // The first frames settle the connection: a second, then count.
             let _ = watch(&track, 1).await;
             let seconds = 6;
@@ -1995,7 +1727,6 @@ mod tests {
             let room = Audience::gather("stream-source-gone").await;
             let mut stream = ScreenStream::run(
                 Arc::clone(&room.streamer),
-                room.stun.clone(),
                 q(720, 30),
                 EncoderChoice::Best,
                 || {
@@ -2014,7 +1745,7 @@ mod tests {
             assert_eq!(
                 room.streamer.local_participant().track_publications().len(),
                 1,
-                "the light layer: the full one goes only on direct connections"
+                "one track: the picture"
             );
             stream.stop().await;
             assert!(room
@@ -2030,18 +1761,16 @@ mod tests {
     #[ignore = "needs a local LiveKit: `pnpm livekit`"]
     fn a_stream_reaches_another_member_and_decodes() {
         tauri::async_runtime::block_on(async {
-            let room = Audience::gather("stream").await;
-            let mut viewer = DirectViewer::watch(&room, true).await;
+            let mut room = Audience::gather("stream").await;
             let stream = ScreenStream::run(
                 Arc::clone(&room.streamer),
-                room.stun.clone(),
                 q(720, 30),
                 EncoderChoice::Best,
                 || Ok(Box::new(Stripes::new(1280, 720)) as Box<dyn Frames>),
             )
             .await
             .unwrap();
-            let track = viewer.track().await;
+            let track = room.stream_track().await;
             let (count, size) = watch(&track, 4).await;
             eprintln!("decoded {count} frames, {size:?}");
             assert_eq!(size, (1280, 720));

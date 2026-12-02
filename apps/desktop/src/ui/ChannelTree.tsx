@@ -156,12 +156,13 @@ function MemberRow({ userId, channelId, drag, grab }: { userId: UserId; channelI
         <span className="member__name" data-speaking={speaking || undefined}>
           {member.name}
         </span>
+        {/* Your volume first: the role and LIVE are the person's, and stay at the edge. */}
+        {!isSelf && (localMuted || volume !== DEFAULT_VOLUME) && (
+          <span className="member__volume">{localMuted ? <Icon name="speakerOff" size={14} label={tr("Заглушен для вас", "Muted for you")} /> : `${volume}%`}</span>
+        )}
         {member.role === "admin" && <Icon name="crown" size={14} label={tr("Админ сервера", "Server admin")} className="member__admin" />}
         {member.role === "moderator" && (
           <Icon name="shield" size={14} label={tr("Модератор сервера", "Server moderator")} className="member__moderator" />
-        )}
-        {!isSelf && (localMuted || volume !== DEFAULT_VOLUME) && (
-          <span className="member__volume">{localMuted ? <Icon name="speakerOff" size={14} label={tr("Заглушен для вас", "Muted for you")} /> : `${volume}%`}</span>
         )}
         {member.streaming && (
           // Not a <button>: the row itself is one, and buttons do not nest. Your own opens too

@@ -66,7 +66,7 @@ export function uploadEntries(): { value: string; label: string }[] {
 export function demoStreamLimit(uploadMbps: number | null): number {
   if (uploadMbps === null) return 2;
   const budget = Math.floor(uploadMbps / 5) * 4;
-  return Math.min(10, Math.max(1, Math.floor(Math.max(0, budget - 8) / 8)));
+  return Math.min(10, Math.max(1, Math.floor(Math.max(0, budget - 8) / 20)));
 }
 
 /** What the chosen speed allows, under the list (ADR-0091). */

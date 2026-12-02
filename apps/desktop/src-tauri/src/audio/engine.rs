@@ -1143,16 +1143,12 @@ impl Engine {
                 "Сначала зайдите в канал",
                 "Join a channel first"
             ))?;
-            (
-                (session.room.room(), session.room.stun()),
-                session.stream.take(),
-            )
+            (session.room.room(), session.stream.take())
         };
-        let (room, stun) = room;
         if let Some(previous) = previous {
             previous.stream.stop().await;
         }
-        let mut stream = match ScreenStream::start(room, stun, kind, id, quality, sound).await {
+        let mut stream = match ScreenStream::start(room, kind, id, quality, sound).await {
             Ok(stream) => stream,
             Err(e) => {
                 self.lock().announce_stream(false, None);
@@ -1264,9 +1260,9 @@ impl Engine {
             } else {
                 None
             };
-            ((room, session.room.stun()), session.viewer.take(), own)
+            (room, session.viewer.take(), own)
         };
-        let ((room, stun), previous, own) = room;
+        let (room, previous, own) = room;
         if let Some(previous) = previous {
             previous.close().await;
         }
@@ -1279,14 +1275,13 @@ impl Engine {
         let outlet = StreamOutlet {
             live: Arc::downgrade(&self.live),
         };
-        let viewer =
-            match Viewer::start(room, stun, user_id, name, window.clone(), outlet, own).await {
-                Ok(viewer) => viewer,
-                Err(e) => {
-                    let _ = window.destroy();
-                    return Err(e);
-                }
-            };
+        let viewer = match Viewer::start(room, user_id, name, window.clone(), outlet, own).await {
+            Ok(viewer) => viewer,
+            Err(e) => {
+                let _ = window.destroy();
+                return Err(e);
+            }
+        };
         // Leaving takes `transitions` too, so the session is the same one.
         let mut live = self.lock();
         match live.session.as_mut() {

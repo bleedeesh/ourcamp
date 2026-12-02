@@ -14,8 +14,8 @@ import {
 } from "./stream-view.ts";
 import type { CampState } from "../engine/camp-api.ts";
 
-const live: ViewStatus = { live: true, height: 1080, fps: 60, watchers: ["me", "anya", "vera"], sound: true, unreachable: false };
-const off: ViewStatus = { live: false, height: 0, fps: 0, watchers: ["me"], sound: false, unreachable: false };
+const live: ViewStatus = { live: true, height: 1080, fps: 60, watchers: ["me", "anya", "vera"], sound: true };
+const off: ViewStatus = { live: false, height: 0, fps: 0, watchers: ["me"], sound: false };
 
 test("the volume of streams is remembered, and a bad memory gives the default", () => {
   const stored = new Map<string, string>();
@@ -83,7 +83,6 @@ test("without a picture the page says why", () => {
   assert.equal(waitingText(off, false), "Подключаемся к стриму…");
   assert.equal(waitingText(off, true), "Стрим закончился");
   assert.equal(waitingText(live, true), "");
-  assert.equal(waitingText({ ...off, unreachable: true }, true), "Нет прямой связи со стримером. Пробуем снова…");
 });
 
 test("the rectangle comes out in the window's pixels, without gaps at a fractional scale", () => {

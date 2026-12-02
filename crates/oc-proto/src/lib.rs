@@ -598,9 +598,9 @@ pub const STREAMS_UNSET: u32 = 2;
 pub const MAX_STREAMS: u32 = 10;
 /// What voice takes, Mbit/s: a channel of 10 without DTX is about 7 (ADR-0008).
 const VOICE_MBPS: u32 = 8;
-/// What one stream takes from the server, Mbit/s: its sound to ten viewers (~1.3) and the
-/// light layer to two of them (~6) whom the direct picture did not reach (ADR-0065, 0081).
-const STREAM_MBPS: u32 = 8;
+/// What one stream takes from the server, Mbit/s: the picture, as the streamer chose it, to
+/// about three viewers at some 6 Mbit/s each, and its sound to ten (~1.3) (ADR-0114).
+const STREAM_MBPS: u32 = 20;
 
 /// How many streams a server may carry at once with `upload_mbps` of upload (ADR-0091):
 /// 80 % of it, less voice, by the cost of a stream; at least one, at most [`MAX_STREAMS`].
@@ -932,12 +932,12 @@ mod tests {
             .iter()
             .map(|&mbps| stream_limit(Some(mbps)))
             .collect();
-        assert_eq!(limits, [1, 1, 4, 9, 10, 10, 10]);
+        assert_eq!(limits, [1, 1, 1, 3, 7, 10, 10]);
         assert_eq!(stream_limit(None), STREAMS_UNSET);
         assert_eq!(stream_limit(Some(0)), 1, "one stream is always allowed");
         assert_eq!(stream_limit(Some(u32::MAX)), MAX_STREAMS);
-        assert!(upload_is_tight(Some(10)));
-        assert!(!upload_is_tight(Some(20)));
+        assert!(upload_is_tight(Some(20)));
+        assert!(!upload_is_tight(Some(50)));
         assert!(!upload_is_tight(None));
     }
 
