@@ -52,7 +52,7 @@ in their own window while you all keep talking.
 - **Watch your way:** a separate window, full screen, and the stream's sound from 0 to 200 % apart from voices. The
   screen doesn't go to sleep while you watch, and you can open your own stream to see what viewers see.
 - **Fits the host's internet:** the server owner sets the upload speed, and the server lets in as many streams at once
-  as it carries.
+  as it carries: each counts as about 20 Mbit/s, so 100 Mbit/s of upload fits 3.
 
 Streaming works on Windows 10/11.
 
@@ -83,7 +83,7 @@ sudo ./install.sh --host YOUR-DOMAIN-OR-IP
 sudo ourcamp status        # prints the friends link
 ```
 
-Open these ports in the firewall: **TCP 7780** (server), **TCP 7881** and **UDP 7882** (voice).
+Open these ports in the firewall: **TCP 7780** (server), **TCP 7881** and **UDP 7882** (voice and streams).
 **Whose connection is bad?** Apps in voice report their ping, packet loss and jitter to the server every 10 seconds.
 The server log (`journalctl -u ourcamp-server` on Linux) shows each person's numbers and a verdict: one person's
 internet, or the server and its internet (when most lines go bad at once or its upload is full).
