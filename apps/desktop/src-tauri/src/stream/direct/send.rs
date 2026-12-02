@@ -1,13 +1,13 @@
 //! The streamer's side (ADR-0081): a connection of its own to each viewer in the room, the
-//! pictures of the encoders going into all of them as they are, and the choice of layer for
-//! each from what each connection measures.
+//! full encoder's pictures going into all of them as they are, at the rate the weakest line
+//! carries. Every viewer gets the full layer, as the streamer chose it, and only directly:
+//! there is no way round through the camp; a connection that does not come up is tried again
+//! (ADR-0109, 0110).
 //!
 //! ```text
 //!                  ┌─► connection to Аня   (full)
 //! full encoder ────┼─► connection to Боб   (full)        the encoder's rate: the weakest of
-//!                  │                                      these, never below half the ceiling
-//! light encoder ───┴─► connection to Вика  (light)
-//!               └────► the room (LiveKit) for whoever has no direct way (Relay)
+//!                  └─► connection to Вика  (full)        these, never below half the ceiling
 //! ```
 
 use std::collections::HashMap;
@@ -18,21 +18,23 @@ use std::time::{Duration, Instant};
 use livekit::prelude::*;
 use livekit::webrtc::prelude::{
     BitrateSettings, DegradationPreference, MediaStreamTrack, OfferOptions, PeerConnectionState,
-    RtpEncodingParameters, RtpSender, RtpTransceiver, RtpTransceiverDirection, RtpTransceiverInit,
-    SdpType, SessionDescription, VideoEncoderBackend,
+    RtpEncodingParameters, RtpTransceiver, RtpTransceiverDirection, RtpTransceiverInit, SdpType,
+    SessionDescription, VideoEncoderBackend,
 };
 use livekit::webrtc::video_track::RtcVideoTrack;
 use livekit::webrtc::MediaType;
 use tokio::sync::{mpsc, oneshot};
 
-use super::choice::{full_target, Choice, Layer};
 use super::peer::{candidate_signal, received, send, Peer, PeerEvent};
+use super::rate::full_target;
 use super::signal::Signal;
 use super::WATCHING;
 
-/// A direct connection that is not up by then will not be: the light layer goes through the
-/// room instead.
+/// A direct connection that is not up by then will not be: the viewer hears so, and a new one
+/// is tried.
 const CONNECT_WAIT: Duration = Duration::from_secs(10);
+/// From a connection that failed to the next try.
+const RETRY_WAIT: Duration = Duration::from_secs(5);
 /// The least the connection's estimate falls to; below it the picture is mush anyway.
 const MIN_BITRATE: u32 = 300_000;
 
@@ -41,41 +43,31 @@ const MIN_BITRATE: u32 = 300_000;
 pub struct Steering {
     /// Bits per second the full layer is encoded at; 0 until the first look.
     pub full_target: AtomicU32,
-    /// A viewer has just come to that layer: its next picture must be a key frame.
+    /// A viewer has just come: its next picture must be a key frame.
     pub full_key: AtomicBool,
-    pub light_key: AtomicBool,
-    /// A viewer with a direct connection is on the light layer: it must be encoded.
-    pub light_direct: AtomicBool,
+    /// For the tests: the most every line may carry, bits per second, as if it were that
+    /// short; 0 for no such limit.
+    #[cfg(test)]
+    pub line_cap: AtomicU32,
 }
 
-/// The two layers as tracks a connection can carry.
+/// The full layer as a track a connection can carry.
 #[derive(Clone)]
 pub struct Layers {
     pub full: RtcVideoTrack,
-    pub light: RtcVideoTrack,
     /// The full layer's ceiling (ADR-0080).
     pub ceiling: u32,
     pub fps: u32,
 }
 
-impl Layers {
-    fn track(&self, layer: Layer) -> MediaStreamTrack {
-        MediaStreamTrack::Video(match layer {
-            Layer::Full => self.full.clone(),
-            Layer::Light => self.light.clone(),
-        })
-    }
-}
-
 /// One viewer's connection.
 struct Viewer {
     session: u64,
-    /// `None` once the viewer takes the light layer from the room.
+    /// `None` once the connection failed; a new one comes after [`RETRY_WAIT`].
     peer: Option<Peer>,
-    sender: Option<RtpSender>,
+    /// When the connection was opened, or when it failed.
     opened: Instant,
     connected: bool,
-    choice: Choice,
     /// The connection's last estimate, for the full layer's rate.
     available: Option<u32>,
 }
@@ -93,7 +85,6 @@ pub async fn broadcast(
         mpsc::unbounded_channel::<((ParticipantIdentity, u64), PeerEvent)>();
     let mut viewers: HashMap<ParticipantIdentity, Viewer> = HashMap::new();
     let me = room.local_participant().identity();
-    let began = Instant::now();
     let mut next_session = u64::from(rand_seed());
     let mut second = tokio::time::interval(Duration::from_secs(1));
 
@@ -103,13 +94,12 @@ pub async fn broadcast(
         steering: &steering,
         stun: stun.as_deref(),
         peer_tx: &peer_tx,
-        began,
     };
     context.look(&me, &mut viewers, &mut next_session).await;
     loop {
         tokio::select! {
             _ = &mut stop => break,
-            _ = second.tick() => context.tick(&mut viewers).await,
+            _ = second.tick() => context.tick(&mut viewers, &mut next_session).await,
             event = events.recv() => match event {
                 Some(event) => {
                     if let Some((from, signal)) = received(&event) {
@@ -140,7 +130,6 @@ pub async fn broadcast(
         )
         .await;
     }
-    steering.light_direct.store(false, Ordering::Relaxed);
 }
 
 /// A number different in each run, so a viewer never takes a new session for an old one.
@@ -156,7 +145,6 @@ struct Context<'a> {
     steering: &'a Steering,
     stun: Option<&'a str>,
     peer_tx: &'a mpsc::UnboundedSender<((ParticipantIdentity, u64), PeerEvent)>,
-    began: Instant,
 }
 
 impl Context<'_> {
@@ -204,7 +192,12 @@ impl Context<'_> {
                 Ok(viewer) => {
                     viewers.insert(who, viewer);
                 }
-                Err(e) => eprintln!("[oc-direct] to {who}: {e}"),
+                Err(e) => {
+                    eprintln!("[oc-direct] to {who}: {e}");
+                    if let Some(viewer) = viewers.get_mut(&who) {
+                        viewer.opened = Instant::now();
+                    }
+                }
             }
         }
         self.share(viewers);
@@ -224,7 +217,7 @@ impl Context<'_> {
         };
         let transceiver = peer
             .connection
-            .add_transceiver(self.layers.track(Layer::Full), init)
+            .add_transceiver(MediaStreamTrack::Video(self.layers.full.clone()), init)
             .map_err(|e| e.to_string())?;
         let sender = transceiver.sender();
         // `WebRTC` only packetizes what the encoders give it (as in the room, ADR-0049).
@@ -261,10 +254,8 @@ impl Context<'_> {
         Ok(Viewer {
             session,
             peer: Some(peer),
-            sender: Some(sender),
             opened: Instant::now(),
             connected: false,
-            choice: Choice::new(self.began.elapsed()),
             available: None,
         })
     }
@@ -327,18 +318,19 @@ impl Context<'_> {
                 eprintln!("[oc-direct] {who}: connected directly");
                 viewer.connected = true;
             }
-            PeerEvent::State(PeerConnectionState::Failed) => self.relay(who, viewer).await,
+            PeerEvent::State(PeerConnectionState::Failed) => self.failed(who, viewer).await,
             PeerEvent::State(_) | PeerEvent::Track(_) => {}
         }
     }
 
-    /// No direct way to this viewer: the light layer reaches them through the room.
-    async fn relay(&self, who: &ParticipantIdentity, viewer: &mut Viewer) {
+    /// No direct way to this viewer this time: they hear so, and a new connection is tried
+    /// after [`RETRY_WAIT`].
+    async fn failed(&self, who: &ParticipantIdentity, viewer: &mut Viewer) {
         if viewer.peer.take().is_none() {
             return;
         }
-        eprintln!("[oc-direct] {who}: no direct way, the light layer goes through the camp");
-        viewer.sender = None;
+        eprintln!("[oc-direct] {who}: no direct way, trying again");
+        viewer.opened = Instant::now();
         viewer.connected = false;
         viewer.available = None;
         send(
@@ -351,70 +343,66 @@ impl Context<'_> {
         .await;
     }
 
-    /// Once a second: who waited too long for a connection, what each line carries now, and
-    /// what follows from it for the layers.
-    async fn tick(&self, viewers: &mut HashMap<ParticipantIdentity, Viewer>) {
-        let now = self.began.elapsed();
+    /// Once a second: who waited too long for a connection, whose turn it is for another
+    /// try, and what each line carries now for the full layer's rate. Nobody is moved to
+    /// another layer for a slow line: the picture keeps what the streamer chose and gives up
+    /// bitrate instead (ADR-0109).
+    async fn tick(
+        &self,
+        viewers: &mut HashMap<ParticipantIdentity, Viewer>,
+        next_session: &mut u64,
+    ) {
+        let mut again = Vec::new();
         for (who, viewer) in viewers.iter_mut() {
-            if viewer.peer.is_none() {
-                continue;
-            }
-            if !viewer.connected {
-                if viewer.opened.elapsed() > CONNECT_WAIT {
-                    self.relay(who, viewer).await;
+            match &viewer.peer {
+                Some(peer) if viewer.connected => {
+                    #[cfg(test)]
+                    self.cap_line(peer);
+                    viewer.available = peer.available().await;
                 }
-                continue;
+                Some(_) if viewer.opened.elapsed() > CONNECT_WAIT => {
+                    self.failed(who, viewer).await;
+                }
+                None if viewer.opened.elapsed() > RETRY_WAIT => again.push(who.clone()),
+                _ => {}
             }
-            let Some(peer) = &viewer.peer else { continue };
-            viewer.available = peer.available().await;
-            let Some(layer) = viewer
-                .choice
-                .tick(now, viewer.available, self.layers.ceiling)
-            else {
-                continue;
-            };
-            let Some(sender) = &viewer.sender else {
-                continue;
-            };
-            if let Err(e) = sender.set_track(Some(self.layers.track(layer))) {
-                eprintln!("[oc-direct] {who}: layer: {e}");
-                continue;
+        }
+        for who in again {
+            *next_session = next_session.wrapping_add(1);
+            match self.open(&who, *next_session).await {
+                Ok(viewer) => {
+                    viewers.insert(who, viewer);
+                }
+                Err(e) => eprintln!("[oc-direct] to {who}: {e}"),
             }
-            match layer {
-                Layer::Full => self.steering.full_key.store(true, Ordering::Relaxed),
-                Layer::Light => self.steering.light_key.store(true, Ordering::Relaxed),
-            }
-            eprintln!(
-                "[oc-direct] {who}: {layer:?} layer, line {:?} bit/s",
-                viewer.available
-            );
-            send(
-                self.room,
-                who,
-                &Signal::Layer {
-                    session: viewer.session,
-                    light: layer == Layer::Light,
-                },
-            )
-            .await;
         }
         self.share(viewers);
     }
 
-    /// What the encoders should do now.
+    /// Holds the line to what a test says it carries.
+    #[cfg(test)]
+    fn cap_line(&self, peer: &Peer) {
+        let cap = match self.steering.line_cap.load(Ordering::Relaxed) {
+            0 => u64::from(self.layers.ceiling) * 5 / 4,
+            cap => u64::from(cap),
+        };
+        let _ = peer.connection.set_bitrate(BitrateSettings {
+            min_bitrate_bps: Some(u64::from(MIN_BITRATE).min(cap)),
+            start_bitrate_bps: None,
+            max_bitrate_bps: Some(cap),
+        });
+    }
+
+    /// What the full encoder should do now.
     fn share(&self, viewers: &HashMap<ParticipantIdentity, Viewer>) {
-        let direct = || viewers.values().filter(|v| v.connected && v.peer.is_some());
         let target = full_target(
             self.layers.ceiling,
-            direct()
-                .filter(|v| v.choice.layer() == Layer::Full)
+            viewers
+                .values()
+                .filter(|v| v.connected && v.peer.is_some())
                 .filter_map(|v| v.available),
         );
         self.steering.full_target.store(target, Ordering::Relaxed);
-        self.steering.light_direct.store(
-            direct().any(|v| v.choice.layer() == Layer::Light),
-            Ordering::Relaxed,
-        );
     }
 }
 

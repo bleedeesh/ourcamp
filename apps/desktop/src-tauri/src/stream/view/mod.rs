@@ -2,8 +2,9 @@
 //! us directly and the frames go straight to the picture in the viewer's window. Only a few
 //! numbers reach the page.
 //!
-//! Which layer comes is the streamer's choice; when no connection gets through, the light
-//! layer comes through the room (ADR-0081).
+//! The picture is the streamer's choice and comes only directly: when no connection gets
+//! through, the streamer tries again (ADR-0109, 0110). Your own stream comes from your own
+//! pipeline, with no connection at all (ADR-0112).
 
 mod arrivals;
 mod awake;
@@ -33,7 +34,8 @@ use super::direct::peer::{candidate_signal, received, send, PeerEvent};
 use super::direct::receive::{answer, Incoming, PeerEvents};
 use super::direct::signal::Signal;
 use super::direct::WATCHING;
-use super::{ViewStatus, ASK_LIGHT, LIGHT_TRACK, STREAM_SOURCE};
+use super::preview::{Next, Preview};
+use super::{ViewStatus, LIGHT_TRACK, STREAM_SOURCE};
 use crate::audio::engine::StreamOutlet;
 use crate::voice::room::{play, AbortOnDrop, REMOTE_QUEUE_FRAMES};
 use arrivals::Arrivals;
@@ -82,10 +84,12 @@ pub struct Viewer {
     stop: tokio::sync::oneshot::Sender<()>,
     follow: tauri::async_runtime::JoinHandle<()>,
     mixer_replaced: Arc<Notify>,
+    /// Your own stream's pictures, each time it starts again; `None` for someone else's.
+    own: Option<mpsc::UnboundedSender<Arc<Preview>>>,
 }
 
 impl Viewer {
-    /// Starts watching `user_id` in `window`.
+    /// Starts watching `user_id` in `window`; with `own`, your own stream from its pictures.
     ///
     /// # Errors
     /// If the picture has nowhere to go; as text for the UI.
@@ -96,6 +100,7 @@ impl Viewer {
         name: String,
         window: WebviewWindow,
         outlet: StreamOutlet,
+        own: Option<Arc<Preview>>,
     ) -> Result<Self, String> {
         let surface = make_surface(&window).await?;
         let shared = Arc::new(Shared::default());
@@ -115,6 +120,11 @@ impl Viewer {
         let (stop, stopped) = tokio::sync::oneshot::channel();
         let mixer_replaced = Arc::new(Notify::new());
         let (peer_events, peer_received) = mpsc::unbounded_channel();
+        let (previews, own_previews) = mpsc::unbounded_channel();
+        let is_own = own.is_some();
+        if let Some(preview) = own {
+            let _ = previews.send(preview);
+        }
         let follow_task = tauri::async_runtime::spawn(follow(
             Follow {
                 room,
@@ -131,9 +141,11 @@ impl Viewer {
                 stun,
                 direct: None,
                 peer_events,
-                relayed: None,
+                own: is_own,
+                preview: None,
             },
             peer_received,
+            own_previews,
             stopped,
             Arc::clone(&mixer_replaced),
         ));
@@ -148,7 +160,20 @@ impl Viewer {
             stop,
             follow: follow_task,
             mixer_replaced,
+            own: is_own.then_some(previews),
         })
+    }
+
+    /// Whether this is your own stream.
+    pub const fn is_own(&self) -> bool {
+        self.own.is_some()
+    }
+
+    /// Your stream started again: its pictures come from here on.
+    pub fn own_stream(&self, preview: Arc<Preview>) {
+        if let Some(previews) = &self.own {
+            let _ = previews.send(preview);
+        }
     }
 
     pub fn user_id(&self) -> &str {
@@ -329,9 +354,15 @@ fn make_screen(target: VideoSurface) -> Result<Screen, String> {
 
 impl Screen {
     fn resize(&mut self, size: (u32, u32)) {
-        // A window can be squeezed to nothing; a surface cannot.
-        self.config.width = size.0.max(1);
-        self.config.height = size.1.max(1);
+        let (width, height) = surface_size(
+            size,
+            self.painter.device().limits().max_texture_dimension_2d,
+        );
+        if (width, height) == (self.config.width, self.config.height) {
+            return;
+        }
+        self.config.width = width;
+        self.config.height = height;
         self.surface.configure(self.painter.device(), &self.config);
     }
 
@@ -353,6 +384,13 @@ impl Screen {
             .draw(&view, (self.config.width, self.config.height));
         self.painter.queue().present(frame);
     }
+}
+
+/// The surface for a place of `size`: a window can be squeezed to nothing, and stretched over
+/// several screens past what the device draws (wgpu panics on either); beyond that the
+/// picture is stretched to the window, which is better than none.
+fn surface_size(size: (u32, u32), most: u32) -> (u32, u32) {
+    (size.0.clamp(1, most), size.1.clamp(1, most))
 }
 
 /// Draws whatever is newest until told to stop. A thread of its own: presenting waits for
@@ -405,13 +443,17 @@ fn render_thread(
 }
 
 struct Follow {
+    /// Your own stream: no connection, no sound, nobody told you watch.
+    own: bool,
+    /// Your own stream's pictures, while it goes.
+    preview: Option<Arc<Preview>>,
     room: Arc<Room>,
     identity: ParticipantIdentity,
     surface: VideoSurface,
     shared: Arc<Shared>,
     status: Arc<Mutex<ViewStatus>>,
     window: WebviewWindow,
-    /// The pictures coming: on the direct connection, or the light layer through the room.
+    /// The pictures coming on the direct connection.
     frames: Option<NativeVideoStream>,
     /// The child window is showing.
     shown: bool,
@@ -425,8 +467,6 @@ struct Follow {
     /// The streamer's connection to us.
     direct: Option<Incoming>,
     peer_events: PeerEvents,
-    /// The session the streamer could not reach us in: the light layer comes through the room.
-    relayed: Option<u64>,
 }
 
 impl Follow {
@@ -440,11 +480,6 @@ impl Follow {
             .track_publications()
             .into_values()
             .find(|p| wanted(p))
-    }
-
-    /// The light layer in the room: there while the stream is.
-    fn light_publication(&self) -> Option<RemoteTrackPublication> {
-        self.publication(is_light)
     }
 
     fn sound_publication(&self) -> Option<RemoteTrackPublication> {
@@ -519,47 +554,18 @@ impl Follow {
         self.report(|s| s.watchers = watchers);
     }
 
-    /// The light layer through the room, for a viewer no direct connection reaches.
-    fn take_relay(&mut self, session: u64) {
-        self.relayed = Some(session);
-        if let Some(publication) = self.light_publication() {
-            publication.set_subscribed(true);
-            if let Some(RemoteTrack::Video(track)) = publication.track() {
-                self.frames = Some(NativeVideoStream::new(track.rtc_track()));
-            }
-        }
-        let (room, whose) = (Arc::clone(&self.room), self.identity.to_string());
-        // Not to wait for the room here: on a bad line that is when it is slow.
-        tauri::async_runtime::spawn(async move { say_light(&room, whose).await });
-        self.report(|s| s.reduced = true);
-    }
-
-    /// No more of the light layer through the room.
-    fn leave_relay(&mut self) {
-        if self.relayed.take().is_none() {
-            return;
-        }
-        self.frames = None;
-        if let Some(publication) = self.light_publication() {
-            publication.set_subscribed(false);
-        }
-        let room = Arc::clone(&self.room);
-        tauri::async_runtime::spawn(async move { say_light(&room, String::new()).await });
-    }
-
     /// The stream is gone, for now: its window waits in case it comes back.
     fn ended(&mut self) {
         self.arrivals.pause();
         self.frames = None;
         self.direct = None;
-        self.leave_relay();
         self.shown = false;
         self.surface.show(false);
         self.report(|s| {
             s.live = false;
             s.height = 0;
             s.fps = 0;
-            s.reduced = false;
+            s.unreachable = false;
         });
     }
 
@@ -586,7 +592,6 @@ impl Follow {
                 // A new connection: whatever came before is over.
                 self.direct = None;
                 self.frames = None;
-                self.leave_relay();
                 match answer(
                     &self.room,
                     &self.identity,
@@ -599,7 +604,6 @@ impl Follow {
                 {
                     Ok(incoming) => {
                         self.direct = Some(incoming);
-                        self.report(|s| s.reduced = false);
                     }
                     Err(e) => eprintln!("[oc-direct] offer: {e}"),
                 }
@@ -614,19 +618,12 @@ impl Follow {
                     direct.peer.add_candidate(&mid, line, &candidate).await;
                 }
             }
-            Signal::Layer { session, light } if current == Some(session) => {
-                self.report(|s| s.reduced = light);
-            }
-            Signal::Relay { session } if current == Some(session) || current.is_none() => {
-                self.direct = None;
-                self.frames = None;
-                self.take_relay(session);
-            }
-            Signal::Bye { session }
-                if current == Some(session) || self.relayed == Some(session) =>
-            {
+            // No way through this time; the streamer tries again with a new offer.
+            Signal::Relay { session } if current == Some(session) => {
                 self.ended();
+                self.report(|s| s.unreachable = true);
             }
+            Signal::Bye { session } if current == Some(session) => self.ended(),
             _ => {}
         }
     }
@@ -666,30 +663,11 @@ impl Follow {
                 publication,
                 participant,
             } if self.is_sound(&participant, &publication) => publication.set_subscribed(true),
-            RoomEvent::TrackPublished {
-                publication,
-                participant,
-            } if self.is_streamers(&participant) && is_light(&publication) => {
-                if let Some(session) = self.relayed {
-                    // The stream came back while we were on the way round: ask again.
-                    self.take_relay(session);
-                }
-            }
             RoomEvent::TrackSubscribed {
                 track: RemoteTrack::Audio(track),
                 publication,
                 participant,
             } if self.is_sound(&participant, &publication) => self.play_sound(&track),
-            RoomEvent::TrackSubscribed {
-                track: RemoteTrack::Video(track),
-                publication,
-                participant,
-            } if self.is_streamers(&participant)
-                && is_light(&publication)
-                && self.relayed.is_some() =>
-            {
-                self.frames = Some(NativeVideoStream::new(track.rtc_track()));
-            }
             RoomEvent::TrackUnsubscribed {
                 publication,
                 participant,
@@ -718,6 +696,14 @@ impl Follow {
     }
 }
 
+/// Your own stream's next picture; never, without one going.
+async fn next_preview(preview: Option<&Preview>) -> Next {
+    match preview {
+        Some(preview) => preview.next().await,
+        None => std::future::pending().await,
+    }
+}
+
 async fn next_frame(
     frames: &mut Option<NativeVideoStream>,
 ) -> Option<livekit::webrtc::video_frame::BoxVideoFrame> {
@@ -727,17 +713,10 @@ async fn next_frame(
     }
 }
 
-/// Whether this publication is a stream's light layer, its sign in the room (ADR-0081).
+/// Whether this publication is a stream's light layer: only its sign in the room (ADR-0081,
+/// 0110).
 fn is_light(publication: &RemoteTrackPublication) -> bool {
     publication.source() == STREAM_SOURCE && publication.name() == LIGHT_TRACK
-}
-
-/// Says in the room whose light layer we need; an empty value when we do not.
-async fn say_light(room: &Room, whose: String) {
-    let attributes = HashMap::from([(ASK_LIGHT.to_owned(), whose)]);
-    if let Err(e) = room.local_participant().set_attributes(attributes).await {
-        eprintln!("[ourcamp] stream layer: {e}");
-    }
 }
 
 /// Says in the room whose stream we watch, an empty value when we stop. For the streamer it
@@ -753,19 +732,22 @@ async fn say_watching(room: &Room, whose: String) {
 async fn follow(
     mut this: Follow,
     mut peer_events: mpsc::UnboundedReceiver<(u64, PeerEvent)>,
+    mut previews: mpsc::UnboundedReceiver<Arc<Preview>>,
     mut stopped: tokio::sync::oneshot::Receiver<()>,
     mixer_replaced: Arc<Notify>,
 ) {
     // Before looking at what is there: nothing can fall between the two.
     let mut events = this.room.subscribe();
-    if let Some(publication) = this.sound_publication() {
-        publication.set_subscribed(true);
-        if let Some(RemoteTrack::Audio(track)) = publication.track() {
-            this.play_sound(&track);
+    if !this.own {
+        if let Some(publication) = this.sound_publication() {
+            publication.set_subscribed(true);
+            if let Some(RemoteTrack::Audio(track)) = publication.track() {
+                this.play_sound(&track);
+            }
         }
+        // The streamer connects to whoever says this.
+        say_watching(&this.room, this.identity.to_string()).await;
     }
-    // The streamer connects to whoever says this.
-    say_watching(&this.room, this.identity.to_string()).await;
     this.recount();
 
     let mut second = tokio::time::interval(Duration::from_secs(1));
@@ -795,6 +777,21 @@ async fn follow(
                 Some(frame) => this.picture(frame.buffer.to_i420()),
                 None => this.frames = None,
             },
+            next = next_preview(this.preview.as_deref()) => match next {
+                Next::Picture(picture) => this.picture(picture),
+                Next::Ended => {
+                    this.ended();
+                    if let Some(preview) = this.preview.take() {
+                        preview.want(false);
+                    }
+                }
+            },
+            Some(preview) = previews.recv() => {
+                if let Some(old) = this.preview.replace(Arc::clone(&preview)) {
+                    old.want(false);
+                }
+                preview.want(true);
+            }
             Some((session, event)) = peer_events.recv() => this.peer_event(session, event).await,
             event = events.recv() => match event {
                 Some(event) => this.event(event).await,
@@ -804,17 +801,16 @@ async fn follow(
     }
 
     this.direct = None;
-    let relayed = this.relayed.take().is_some();
-    if let Some(publication) = this.light_publication() {
-        publication.set_subscribed(false);
+    if let Some(preview) = this.preview.take() {
+        preview.want(false);
+    }
+    if this.own {
+        return;
     }
     if let Some(publication) = this.sound_publication() {
         publication.set_subscribed(false);
     }
     this.sound_ended();
-    if relayed {
-        say_light(&this.room, String::new()).await;
-    }
     say_watching(&this.room, String::new()).await;
 }
 
@@ -832,7 +828,14 @@ fn watchers(me: String, others: impl Iterator<Item = String>) -> Vec<String> {
 
 #[cfg(test)]
 mod watcher_tests {
-    use super::watchers;
+    use super::{surface_size, watchers};
+
+    #[test]
+    fn a_surface_is_never_empty_nor_past_what_the_device_draws() {
+        assert_eq!(surface_size((1920, 1080), 8192), (1920, 1080));
+        assert_eq!(surface_size((0, 0), 8192), (1, 1));
+        assert_eq!(surface_size((960, 65_438), 8192), (960, 8192));
+    }
 
     #[test]
     fn you_come_first_and_the_others_keep_their_places() {

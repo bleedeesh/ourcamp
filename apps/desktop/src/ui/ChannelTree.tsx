@@ -163,31 +163,29 @@ function MemberRow({ userId, channelId, drag, grab }: { userId: UserId; channelI
         {!isSelf && (localMuted || volume !== DEFAULT_VOLUME) && (
           <span className="member__volume">{localMuted ? <Icon name="speakerOff" size={14} label={tr("Заглушен для вас", "Muted for you")} /> : `${volume}%`}</span>
         )}
-        {member.streaming &&
-          (isSelf ? (
-            <span className="live-badge">LIVE</span>
-          ) : (
-            // Not a <button>: the row itself is one, and buttons do not nest.
-            <span
-              className="live-badge live-badge--watch"
-              role="button"
-              tabIndex={0}
-              aria-label={`${tr("Смотреть стрим", "Watch the stream")}: ${member.name}`}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                void voice.watchStream(userId, channelId);
-              }}
-              onKeyDown={(e) => {
-                if (e.key !== "Enter" && e.key !== " ") return;
-                e.preventDefault();
-                e.stopPropagation();
-                void voice.watchStream(userId, channelId);
-              }}
-            >
-              LIVE
-            </span>
-          ))}
+        {member.streaming && (
+          // Not a <button>: the row itself is one, and buttons do not nest. Your own opens too
+          // (ADR-0112).
+          <span
+            className="live-badge live-badge--watch"
+            role="button"
+            tabIndex={0}
+            aria-label={isSelf ? tr("Смотреть свой стрим", "Watch your stream") : `${tr("Смотреть стрим", "Watch the stream")}: ${member.name}`}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              void voice.watchStream(userId, channelId);
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" && e.key !== " ") return;
+              e.preventDefault();
+              e.stopPropagation();
+              void voice.watchStream(userId, channelId);
+            }}
+          >
+            LIVE
+          </span>
+        )}
         {member.silenced ? (
           <Icon name="mic" off size={15} label={tr("Говорить запрещено", "Silenced")} className="member__state member__state--silenced" />
         ) : deafened ? (

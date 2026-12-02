@@ -213,12 +213,13 @@ test("watching a stream in another channel comes over first", async () => {
   assert.ok(engine.calls.length > 1, "the room changed first");
 });
 
-test("your own stream does not open, and nothing moves you", async () => {
+test("your own stream opens where you are, and nothing moves you", async () => {
   const { engine, voice } = setup();
   await voice.join("lobby");
   engine.calls.length = 0;
-  await voice.watchStream(voice.store.get().selfId, "afk");
-  assert.deepEqual(engine.calls, []);
+  const selfId = voice.store.get().selfId;
+  await voice.watchStream(selfId, "afk");
+  assert.deepEqual(engine.calls, [`watch:${selfId}`]);
   assert.equal(voice.store.get().channelId, "lobby");
 });
 

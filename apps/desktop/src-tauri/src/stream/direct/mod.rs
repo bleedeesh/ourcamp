@@ -5,8 +5,8 @@
 //! The stream's sound stays in the room (ADR-0055): it costs the camp about as much as one
 //! more voice, and one path less to keep in sync.
 
-pub mod choice;
 pub mod peer;
+pub mod rate;
 pub mod receive;
 pub mod send;
 pub mod signal;
