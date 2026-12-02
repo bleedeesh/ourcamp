@@ -32,8 +32,11 @@ use tokio::sync::watch;
 const STATUS_EVENT: &str = "server://status";
 /// How long the start waits for the home router to answer UPnP (ADR-0039).
 const ROUTER_SEARCH: std::time::Duration = std::time::Duration::from_secs(2);
-/// Name of a camp created by the window; renaming comes later (ADR-0023).
-const NEW_CAMP_NAME: &str = "Мой сервер";
+/// Name of a camp created by the window, in the language of the moment it is created;
+/// the owner renames it in the window (ADR-0023, ADR-0026).
+fn new_camp_name() -> &'static str {
+    oc_i18n::tr!("Мой сервер", "My server")
+}
 
 /// The camp as the window holds it.
 struct Host {
@@ -79,10 +82,12 @@ impl Host {
     }
 
     async fn config(&self) -> Result<Config, String> {
-        let binary = find_livekit().ok_or(
+        let binary = find_livekit().ok_or(oc_i18n::tr!(
             "livekit-server не найден: он должен лежать рядом с OurCamp Server \
              (в разработке — `pnpm livekit:fetch`)",
-        )?;
+            "livekit-server not found: it must lie next to OurCamp Server \
+             (in development — `pnpm livekit:fetch`)"
+        ))?;
         // Networks come and go (a VPN switched on): detected anew on every start.
         let choice = address::load(&self.data_dir);
         let (options, router) = Self::detect().await;
@@ -100,7 +105,7 @@ impl Host {
             bind: SocketAddr::from((Ipv4Addr::UNSPECIFIED, oc_invite::DEFAULT_PORT)),
             public_host,
             public_port: None,
-            camp_name: NEW_CAMP_NAME.into(),
+            camp_name: new_camp_name().into(),
             router: router.filter(|_| open_ports),
             // A domain with a certificate is for hosting, headless (ADR-0042).
             certificate: None,
@@ -246,8 +251,12 @@ async fn server_set_address(
     if let AddressChoice::Custom { host: typed } = &choice {
         address::check_custom(typed)?;
     }
-    address::save(&host.data_dir, &choice)
-        .map_err(|e| format!("Не удалось сохранить адрес: {e}"))?;
+    address::save(&host.data_dir, &choice).map_err(|e| {
+        oc_i18n::trf!(
+            "Не удалось сохранить адрес: {e}",
+            "Couldn’t save the address: {e}"
+        )
+    })?;
     Arc::clone(&host).restart(app).await;
     Ok(())
 }
@@ -310,18 +319,67 @@ fn copy_join_link(app: &tauri::AppHandle) {
     }
 }
 
-/// The tray icon: a click opens the window, the menu also stops the camp.
-fn tray(app: &tauri::App) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Открыть", true, None::<&str>)?;
-    let copy = MenuItem::with_id(
+/// The tray's menu, in the current language.
+fn tray_menu<R: tauri::Runtime, M: Manager<R>>(app: &M) -> tauri::Result<Menu<R>> {
+    let open = MenuItem::with_id(
         app,
-        "copy",
-        "Скопировать ссылку для друзей",
+        "open",
+        oc_i18n::tr!("Открыть", "Open"),
         true,
         None::<&str>,
     )?;
-    let quit = MenuItem::with_id(app, "quit", "Остановить сервер и выйти", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &copy, &quit])?;
+    let copy = MenuItem::with_id(
+        app,
+        "copy",
+        oc_i18n::tr!("Скопировать ссылку для друзей", "Copy the link for friends"),
+        true,
+        None::<&str>,
+    )?;
+    let quit = MenuItem::with_id(
+        app,
+        "quit",
+        oc_i18n::tr!("Остановить сервер и выйти", "Stop the server and quit"),
+        true,
+        None::<&str>,
+    )?;
+    Menu::with_items(app, &[&open, &copy, &quit])
+}
+
+#[tauri::command]
+fn language_get() -> oc_i18n::Lang {
+    oc_i18n::current()
+}
+
+/// The quick switch in the window's title bar (ADR-0104): kept in `language.json`.
+#[tauri::command]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "Tauri hands its state over by value"
+)]
+fn language_set(
+    app: tauri::AppHandle,
+    host: tauri::State<'_, Arc<Host>>,
+    language: oc_i18n::Lang,
+) -> Result<(), String> {
+    oc_i18n::set(language);
+    let saved = oc_i18n::save(&host.data_dir, language);
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("main"), tray_menu(&app)) {
+        let _ = tray.set_menu(Some(menu));
+    }
+    let _ = app.emit("language://changed", language);
+    // Texts made in Rust (a failure, an address note) come again in the new language.
+    host.publish(&app, host.status());
+    saved.map_err(|e| {
+        oc_i18n::trf!(
+            "Не удалось сохранить язык: {e}",
+            "Couldn't save the language: {e}"
+        )
+    })
+}
+
+/// The tray icon: a click opens the window, the menu also stops the camp.
+fn tray(app: &tauri::App) -> tauri::Result<()> {
+    let menu = tray_menu(app)?;
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("OurCamp Server")
         .menu(&menu)
@@ -374,6 +432,8 @@ pub fn run() {
             };
             app.manage(lock);
             eprintln!("[ourcamp-server] data: {}", data_dir.display());
+            // First: every text made from here on is in the owner's language (ADR-0104).
+            oc_i18n::set(oc_i18n::load_or_system(Some(&data_dir)));
             let host = Arc::new(Host {
                 data_dir,
                 status: Mutex::new(ServerStatus::starting()),
@@ -414,6 +474,8 @@ pub fn run() {
             manage::server_avatar,
             updates::update_status,
             updates::update_install,
+            language_get,
+            language_set,
         ])
         .build(tauri::generate_context!())
         .expect("Tauri could not start");

@@ -168,7 +168,13 @@ impl VoiceRoom {
         options.auto_subscribe = false;
         let (room, events) = Room::connect(&params.url, &params.token, options)
             .await
-            .map_err(|e| format!("Не удалось подключиться к {}: {e}", params.url))?;
+            .map_err(|e| {
+                oc_i18n::trf!(
+                    "Не удалось подключиться к {}: {e}",
+                    "Couldn’t connect to {}: {e}",
+                    params.url
+                )
+            })?;
         let room = Arc::new(room);
         // Microphones already in the room were announced before we subscribed to events;
         // the later ones arrive as `TrackPublished` (`handle_events`).
@@ -187,7 +193,10 @@ impl VoiceRoom {
         if may_publish(&room) {
             if let Err(e) = publish_mic(&room, &track).await {
                 let _ = room.close().await;
-                return Err(format!("Не удалось включить микрофон в комнате: {e}"));
+                return Err(oc_i18n::trf!(
+                    "Не удалось включить микрофон в комнате: {e}",
+                    "Couldn’t turn on the microphone in the channel: {e}"
+                ));
             }
         }
 
@@ -267,7 +276,8 @@ impl VoiceRoom {
             .send(Control::Microphone { source, done })
             .is_ok();
         async move {
-            let closed = || "Комната уже закрыта".to_owned();
+            let closed =
+                || oc_i18n::tr!("Комната уже закрыта", "The channel is already closed").to_owned();
             if !sent {
                 return Err(closed());
             }
@@ -748,22 +758,31 @@ impl From<livekit::DisconnectReason> for Ended {
         use livekit::DisconnectReason as R;
         let (message, retry) = match reason {
             R::DuplicateIdentity => (
-                "Вы зашли на этот сервер из другого окна или с другого устройства — здесь голос отключён",
+                oc_i18n::tr!(
+                    "Вы зашли на этот сервер из другого окна или с другого устройства — здесь голос отключён",
+                    "You joined this server from another window or device — voice is off here"
+                ),
                 false,
             ),
             // Kicks and moves (ADR-0028): the camp's own event says what comes next.
-            R::ParticipantRemoved => ("Вас убрали из канала", false),
+            R::ParticipantRemoved => (oc_i18n::tr!("Вас убрали из канала", "You were removed from the channel"), false),
             // The camp removes a campfire by closing its room (ADR-0026).
-            R::RoomDeleted => ("Канал удалён", false),
-            R::RoomClosed => ("Канал закрыт на сервере", false),
+            R::RoomDeleted => (oc_i18n::tr!("Канал удалён", "The channel was deleted"), false),
+            R::RoomClosed => (oc_i18n::tr!("Канал закрыт на сервере", "The channel was closed on the server"), false),
             R::UserRejected | R::UserUnavailable | R::SipTrunkFailure | R::AgentError => {
-                ("Связь с каналом потеряна — зайдите в него снова", false)
+                (oc_i18n::tr!(
+                "Связь с каналом потеряна — зайдите в него снова",
+                "Lost the connection to the channel — join it again"
+            ), false)
             }
             // The server window restarts its LiveKit when the address changes (ADR-0037).
-            R::ServerShutdown => ("Сервер голоса остановлен", true),
+            R::ServerShutdown => (oc_i18n::tr!("Сервер голоса остановлен", "The voice server stopped"), true),
             // Attempts ran out (the episode's first cause, usually `UnknownReason` or
             // `SignalClose`), the token was refused (401/403: `JoinFailure`), migration…
-            _ => ("Связь с каналом потеряна — зайдите в него снова", true),
+            _ => (oc_i18n::tr!(
+                "Связь с каналом потеряна — зайдите в него снова",
+                "Lost the connection to the channel — join it again"
+            ), true),
         };
         Self { message, retry }
     }

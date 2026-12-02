@@ -24,6 +24,7 @@ import { isTauri } from "../../engine/tauri-engine.ts";
 import { Avatar } from "../Avatar.tsx";
 import { AvatarSourceContext } from "../avatar-url.ts";
 import { useCampAvatars, useCampNow } from "../use-camp-now.ts";
+import { tr } from "@ourcamp/ui/i18n.ts";
 
 /** Must match `VIEW_EVENT` in `src-tauri/src/stream/view/mod.rs`. */
 const STREAM_VIEW_EVENT = "stream://view";
@@ -133,7 +134,7 @@ export function StreamApp() {
     else window.close();
   };
   const streamer = streamerOf(camp.state, view?.userId ?? "", view?.name ?? "?");
-  const title = view ? `Стрим · ${streamer.name}` : "Стрим";
+  const title = view ? `${tr("Стрим", "Stream")} · ${streamer.name}` : tr("Стрим", "Stream");
   const quality = qualityText(status);
   const group = watcherGroup(camp.state, status.watchers);
   const viewers = Math.max(status.watchers.length, 1);
@@ -149,10 +150,10 @@ export function StreamApp() {
             {title}
           </span>
         </span>
-        <button type="button" className="titlebar__button" aria-label="Свернуть" onClick={minimize}>
+        <button type="button" className="titlebar__button" aria-label={tr("Свернуть", "Minimize")} onClick={minimize}>
           <Icon name="minimize" size={14} />
         </button>
-        <button type="button" className="titlebar__button titlebar__button--close" aria-label="Закрыть окно" onClick={close}>
+        <button type="button" className="titlebar__button titlebar__button--close" aria-label={tr("Закрыть окно", "Close window")} onClick={close}>
           <Icon name="close" size={14} />
         </button>
       </header>
@@ -181,7 +182,7 @@ export function StreamApp() {
           </span>
         </AvatarSourceContext.Provider>
         <span className="stream-panel__spacer" />
-        <span className="stream-panel__volume" data-off={!status.sound || undefined} title={status.sound ? undefined : "Этот стрим идёт без звука"}>
+        <span className="stream-panel__volume" data-off={!status.sound || undefined} title={status.sound ? undefined : tr("Этот стрим идёт без звука", "This stream has no sound")}>
           <Icon name="speaker" size={16} />
           <input
             className="volume-slider"
@@ -190,7 +191,7 @@ export function StreamApp() {
             max={MAX_STREAM_VOLUME}
             step={VOLUME_STEP}
             value={volume}
-            aria-label="Громкость стрима"
+            aria-label={tr("Громкость стрима", "Stream volume")}
             disabled={!status.sound}
             style={{ "--fill": `${(volume / MAX_STREAM_VOLUME) * 100}%` } as CSSProperties}
             onChange={(e) => setVolume(Number(e.target.value))}
@@ -200,7 +201,7 @@ export function StreamApp() {
         <button
           type="button"
           className="stream-panel__button"
-          aria-label={fullscreen ? "Выйти из полноэкранного режима" : "Во весь экран"}
+          aria-label={fullscreen ? tr("Выйти из полноэкранного режима", "Exit full screen") : tr("Во весь экран", "Full screen")}
           onClick={() => setWindowFullscreen(!fullscreen)}
         >
           <Icon name={fullscreen ? "fullscreenExit" : "fullscreen"} size={fullscreen ? 16 : 18} />

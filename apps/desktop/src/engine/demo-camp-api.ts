@@ -1,3 +1,4 @@
+import { tr } from "@ourcamp/ui/i18n.ts";
 import { DEMO_CAMP, DEMO_SELF_ID } from "../domain/demo-camp.ts";
 import { siteOf } from "../domain/links.ts";
 import type {
@@ -92,7 +93,7 @@ export class DemoCampApi implements CampApi {
 
   async preview(link: string): Promise<CampPreview> {
     await delay(300);
-    if (!link.trim().toLowerCase().startsWith("ourcamp://")) throw new Error("Это не ссылка OurCamp");
+    if (!link.trim().toLowerCase().startsWith("ourcamp://")) throw new Error(tr("Это не ссылка OurCamp", "This isn’t an OurCamp link"));
     return { name: DEMO_CAMP.name, channels: DEMO_CAMP.channels.length, kind: link.includes("/claim/") ? "claim" : link.includes("/join/") ? "join" : "open", usable: !link.includes("/claim/") };
   }
 
@@ -192,7 +193,11 @@ export class DemoCampApi implements CampApi {
   }
 
   linkPreview(url: string): Promise<LinkPreview | null> {
-    return Promise.resolve({ title: `Страница на ${siteOf(url)}`, description: "Демо: настоящая придёт из приложения", picture: null });
+    return Promise.resolve({
+      title: tr(`Страница на ${siteOf(url)}`, `A page on ${siteOf(url)}`),
+      description: tr("Демо: настоящая придёт из приложения", "Demo: the real one comes from the app"),
+      picture: null,
+    });
   }
 
   openLink(url: string): Promise<void> {

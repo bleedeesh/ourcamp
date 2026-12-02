@@ -123,38 +123,43 @@ pub fn parse(words: &[String]) -> Result<Option<Owner>, String> {
 /// The camp as text for the terminal.
 fn describe(state: &CampState, link: &str) -> String {
     let upload = state.upload_mbps.map_or_else(
-        || "отдача не указана".to_owned(),
-        |mbps| format!("отдача {mbps} Мбит/с"),
+        || oc_i18n::tr!("отдача не указана", "upload not set").to_owned(),
+        |mbps| oc_i18n::trf!("отдача {mbps} Мбит/с", "upload {mbps} Mbit/s"),
     );
-    let mut out = format!(
-        "«{}» · {}\n{upload}: {}\nСсылка: {link}\n\nКаналы:\n",
+    let access = if state.open {
+        oc_i18n::tr!("открытый", "open")
+    } else {
+        oc_i18n::tr!("по приглашению", "invite-only")
+    };
+    let streams = streams_at_once(stream_limit(state.upload_mbps));
+    let mut out = oc_i18n::trf!(
+        "«{}» · {access}\n{upload}: {streams}\nСсылка: {link}\n\nКаналы:\n",
+        "“{}” · {access}\n{upload}: {streams}\nLink: {link}\n\nChannels:\n",
         state.name,
-        if state.open {
-            "открытый"
-        } else {
-            "по приглашению"
-        },
-        streams_at_once(stream_limit(state.upload_mbps)),
     );
     for c in &state.channels {
         let kind = match (c.kind, c.afk) {
             (_, true) => "AFK",
-            (ChannelKind::Text, _) => "чат",
-            (ChannelKind::Voice, _) => "голос",
+            (ChannelKind::Text, _) => oc_i18n::tr!("чат", "chat"),
+            (ChannelKind::Voice, _) => oc_i18n::tr!("голос", "voice"),
         };
         // Writing into a String cannot fail.
         let _ = writeln!(out, "  {:<24} {:<6} {}", c.name, kind, c.id);
     }
-    let _ = writeln!(out, "\nЛюди ({}):", state.members.len());
+    let people = oc_i18n::tr!("Люди", "People");
+    let _ = writeln!(out, "\n{people} ({}):", state.members.len());
     for m in &state.members {
         let seat = state
             .presence
             .iter()
             .find(|p| p.members.iter().any(|x| x.user_id == m.user_id))
             .and_then(|p| state.channels.iter().find(|c| c.id == p.channel_id))
-            .map_or_else(|| "—".to_owned(), |c| format!("в «{}»", c.name));
+            .map_or_else(
+                || "—".to_owned(),
+                |c| oc_i18n::trf!("в «{}»", "in “{}”", c.name),
+            );
         let silenced = if m.silenced {
-            "  говорить запрещено"
+            oc_i18n::tr!("  говорить запрещено", "  silenced")
         } else {
             ""
         };

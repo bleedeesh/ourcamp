@@ -37,7 +37,7 @@ OurCamp Server (headless)
                           router: the router's public address, ports opened
                           on it over UPnP and closed on exit (ADR-0039)
   --port PORT             port put into links                   [the bound port]
-  --name NAME             name of a new camp                    [Мой сервер]
+  --name NAME             name of a new camp                    [My server / Мой сервер]
   --open                  anyone with the address may come in (ADR-0040)
   --invite-only           newcomers need the friends link       [as last set]
 
@@ -142,7 +142,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, St
     let mut bind = SocketAddr::from((Ipv4Addr::UNSPECIFIED, DEFAULT_PORT));
     let mut host: Option<HostArg> = None;
     let mut port: Option<u16> = None;
-    let mut name = String::from("Мой сервер");
+    let mut name = String::from(oc_i18n::tr!("Мой сервер", "My server"));
     let mut open: Option<bool> = None;
     let mut tls_cert: Option<PathBuf> = None;
     let mut tls_key: Option<PathBuf> = None;
@@ -299,6 +299,8 @@ fn owner_words(args: &[String]) -> (PathBuf, Vec<String>) {
 async fn main() -> ExitCode {
     let all: Vec<String> = std::env::args().skip(1).collect();
     let (data_dir, words) = owner_words(&all);
+    // The language chosen in the data folder (ADR-0104), else the system's.
+    oc_i18n::set(oc_i18n::load_or_system(Some(&data_dir)));
     match owner::parse(&words) {
         Ok(Some(command)) => return owner::run(&data_dir, command).await,
         Ok(None) => {}
@@ -380,9 +382,11 @@ async fn main() -> ExitCode {
     };
     // The link goes to stdout so it can be piped; everything else is a log line.
     if open {
-        println!("Открытый, для всех: {}", running.links.open);
+        let label = oc_i18n::tr!("Открытый, для всех", "Open to everyone");
+        println!("{label}: {}", running.links.open);
     } else {
-        println!("Для друзей: {}", running.links.join);
+        let label = oc_i18n::tr!("Для друзей", "For friends");
+        println!("{label}: {}", running.links.join);
     }
 
     if let Err(e) = stop_requested().await {

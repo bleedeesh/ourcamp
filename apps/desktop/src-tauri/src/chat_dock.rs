@@ -156,9 +156,12 @@ impl ChatDock {
     pub fn set(&self, prefs: ChatWindowPrefs) -> Result<(), String> {
         *self.prefs.lock().unwrap_or_else(PoisonError::into_inner) = prefs;
         match &self.dir {
-            Some(dir) => prefs
-                .save(dir)
-                .map_err(|e| format!("Не удалось сохранить настройку окна чата: {e}")),
+            Some(dir) => prefs.save(dir).map_err(|e| {
+                oc_i18n::trf!(
+                    "Не удалось сохранить настройку окна чата: {e}",
+                    "Couldn’t save the chat window setting: {e}"
+                )
+            }),
             None => Ok(()),
         }
     }
@@ -335,8 +338,12 @@ pub async fn chat_window_set(
             let _ = destroyed.await;
             dock.hidden_with_main.store(false, Ordering::Relaxed);
             if shown {
-                crate::windows::open_chat(&app)
-                    .map_err(|e| format!("Не удалось открыть окно чата: {e}"))?;
+                crate::windows::open_chat(&app).map_err(|e| {
+                    oc_i18n::trf!(
+                        "Не удалось открыть окно чата: {e}",
+                        "Couldn’t open the chat window: {e}"
+                    )
+                })?;
             }
         }
     }

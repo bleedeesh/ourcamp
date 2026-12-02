@@ -1,0 +1,18 @@
+[package]
+name = "oc-i18n"
+version = "0.1.0"
+description = "OurCamp's two interface languages (ADR-0104): the current one, the system's, the choice kept on disk, `tr!`."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Globalization"] }
+
+[lints]
+workspace = true

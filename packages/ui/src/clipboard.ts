@@ -1,3 +1,5 @@
+import { tr } from "./i18n.ts";
+
 /**
  * Puts text on the clipboard. The async Clipboard API can be refused (permissions,
  * focus, embedded webviews); the old selection-based copy still works in those cases.
@@ -20,5 +22,5 @@ export async function copyText(text: string): Promise<void> {
   // Deprecated, but the one copy path that does not depend on clipboard permissions.
   const copied = document.execCommand("copy");
   area.remove();
-  if (!copied) throw new Error(`Не удалось скопировать — вот ссылка: ${text}`);
+  if (!copied) throw new Error(tr(`Не удалось скопировать — вот ссылка: ${text}`, `Couldn’t copy — here’s the link: ${text}`));
 }

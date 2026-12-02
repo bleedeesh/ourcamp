@@ -1,4 +1,5 @@
 import { Select } from "@ourcamp/ui/Select.tsx";
+import { tr } from "@ourcamp/ui/i18n.ts";
 
 import type { ServerApi } from "../api.ts";
 import { streamLimitText, uploadEntries, type Load } from "../status.ts";
@@ -20,15 +21,18 @@ export function UploadCard({ load, api }: { load: Load; api: ServerApi }) {
     <section className="card">
       <div className="upload">
         <span id="upload-label" className="address__label">
-          Сколько интернета отдать серверу
+          {tr("Сколько интернета отдать серверу", "Upload to give the server")}
         </span>
         <Select id="upload" labelledBy="upload-label" value={value} options={uploadEntries()} onChange={pick} />
         <span className="address__hint" role="status">
           {streamLimitText(load)}
         </span>
-        {load.uploadTight && <span className="address__note">Канала мало: стрим может мешать голосу.</span>}
+        {load.uploadTight && <span className="address__note">{tr("Канала мало: стрим может мешать голосу.", "Not much bandwidth: a stream may get in the way of voice.")}</span>}
         <span className="address__hint">
-          Это скорость отдачи, а не скачивания: в тарифе обычно пишут скачивание. Можно указать меньше, чем есть, — остальное останется вам.
+          {tr(
+            "Это скорость отдачи, а не скачивания: в тарифе обычно пишут скачивание. Можно указать меньше, чем есть, — остальное останется вам.",
+            "This is upload speed, not download: internet plans usually state download. You can set less than you have — the rest stays yours.",
+          )}
         </span>
         {error && <span className="name-edit__error">{error}</span>}
       </div>

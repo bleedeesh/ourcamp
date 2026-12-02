@@ -105,9 +105,9 @@ impl Viewer {
                 move || render_thread(surface, &shared, ready)
             })
             .map_err(|e| e.to_string())?;
-        painted
-            .await
-            .map_err(|_| "Не удалось показать картинку".to_owned())??;
+        painted.await.map_err(|_| {
+            oc_i18n::tr!("Не удалось показать картинку", "Couldn’t show the picture").to_owned()
+        })??;
 
         let status = Arc::new(Mutex::new(ViewStatus::default()));
         let (stop, stopped) = tokio::sync::oneshot::channel();
@@ -240,10 +240,12 @@ async fn make_surface(window: &WebviewWindow) -> Result<VideoSurface, String> {
             let _ = made.send(result);
         })
         .map_err(|e| e.to_string())?;
-    surface
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| format!("Не удалось создать окно картинки: {e}"))
+    surface.await.map_err(|e| e.to_string())?.map_err(|e| {
+        oc_i18n::trf!(
+            "Не удалось создать окно картинки: {e}",
+            "Couldn’t create the picture window: {e}"
+        )
+    })
 }
 
 struct Screen {
@@ -259,7 +261,10 @@ fn make_screen(target: VideoSurface) -> Result<Screen, String> {
             backends: wgpu::Backends::DX12,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let hwnd = NonZeroIsize::new(target.raw()).ok_or("Нет окна для картинки")?;
+        let hwnd = NonZeroIsize::new(target.raw()).ok_or(oc_i18n::tr!(
+            "Нет окна для картинки",
+            "No window for the picture"
+        ))?;
         // SAFETY: the child window lives until its parent is destroyed, and `Viewer::close`
         // joins this thread, which owns the surface, before destroying the parent.
         let surface = unsafe {
@@ -293,7 +298,10 @@ fn make_screen(target: VideoSurface) -> Result<Screen, String> {
                     wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm
                 )
             })
-            .ok_or("Видеокарта не умеет показывать картинку")?;
+            .ok_or(oc_i18n::tr!(
+                "Видеокарта не умеет показывать картинку",
+                "The graphics card can’t show the picture"
+            ))?;
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
@@ -358,7 +366,10 @@ fn render_thread(
             screen
         }
         Err(e) => {
-            let _ = ready.send(Err(format!("Не удалось показать картинку: {e}")));
+            let _ = ready.send(Err(oc_i18n::trf!(
+                "Не удалось показать картинку: {e}",
+                "Couldn’t show the picture: {e}"
+            )));
             return;
         }
     };

@@ -1,6 +1,7 @@
 import { useRef, useState, type ChangeEvent } from "react";
 import { avatarColor } from "../domain/roster.ts";
 import { Icon } from "@ourcamp/ui/Icon.tsx";
+import { tr } from "@ourcamp/ui/i18n.ts";
 import { makeAvatar } from "./avatar-picture.ts";
 import { useBytesUrl } from "./avatar-url.ts";
 
@@ -37,7 +38,7 @@ export function AvatarPicker({ name, avatar, onChange }: AvatarPickerProps) {
       <button
         type="button"
         className="avatar-picker__button"
-        aria-label={url === null ? "Выбрать аватарку" : "Сменить аватарку"}
+        aria-label={url === null ? tr("Выбрать аватарку", "Choose an avatar") : tr("Сменить аватарку", "Change the avatar")}
         style={{ background: url === null ? avatarColor(name.trim() || "?") : undefined }}
         onClick={() => fileRef.current?.click()}
       >
@@ -51,11 +52,15 @@ export function AvatarPicker({ name, avatar, onChange }: AvatarPickerProps) {
         </span>
       </button>
       <span className="avatar-picker__text">
-        <span className="avatar-picker__title">Аватарка</span>
-        <span className="join__hint">{url === null ? "Необязательно — без неё будет буква" : "Её увидят все на сервере"}</span>
+        <span className="avatar-picker__title">{tr("Аватарка", "Avatar")}</span>
+        <span className="join__hint">
+          {url === null
+            ? tr("Необязательно — без неё будет буква", "Optional — without one, you get a letter")
+            : tr("Её увидят все на сервере", "Everyone on the server will see it")}
+        </span>
         {url !== null && (
           <button type="button" className="link-button" onClick={() => void onChange(null)}>
-            Убрать
+            {tr("Убрать", "Remove")}
           </button>
         )}
         {problem && (

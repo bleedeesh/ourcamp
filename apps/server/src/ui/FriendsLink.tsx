@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { copyText } from "@ourcamp/ui/clipboard.ts";
 import { Select } from "@ourcamp/ui/Select.tsx";
+import { tr } from "@ourcamp/ui/i18n.ts";
 
 import { addressEntries, addressHint, choiceFromValue, choiceValue, portsLine, type AddressChoice, type Reach } from "../address.ts";
 import type { ServerApi } from "../api.ts";
@@ -74,9 +75,9 @@ export function FriendsLink({
   return (
     <section className="link">
       <div className="link__head">
-        <span className="link__label">Для друзей</span>
+        <span className="link__label">{tr("Для друзей", "For friends")}</span>
         <button type="button" className="link__copy" onClick={copy}>
-          {copied === "copied" ? "Скопировано" : "Скопировать"}
+          {copied === "copied" ? tr("Скопировано", "Copied") : tr("Скопировать", "Copy")}
         </button>
       </div>
       <code className="link__value">{link}</code>
@@ -84,33 +85,36 @@ export function FriendsLink({
         {copied !== "idle" && copied !== "copied"
           ? copied
           : open
-            ? "Без приглашения: по ней зайдёт любой, у кого она есть."
-            : "Отправьте её тем, кого зовёте на сервер."}
+            ? tr("Без приглашения: по ней зайдёт любой, у кого она есть.", "No invite needed: anyone who has it can join.")
+            : tr("Отправьте её тем, кого зовёте на сервер.", "Send it to the people you’re inviting to the server.")}
       </span>
 
       <div className="entry">
         <span id="friends-entry-label" className="address__label">
-          Вход
+          {tr("Вход", "Joining")}
         </span>
         <span className="segmented" role="radiogroup" aria-labelledby="friends-entry-label">
           <button type="button" role="radio" aria-checked={!open} onClick={() => open && void runEntry(() => api.setOpen(false))}>
-            По приглашению
+            {tr("По приглашению", "By invite")}
           </button>
           <button type="button" role="radio" aria-checked={open} onClick={() => !open && void runEntry(() => api.setOpen(true))}>
-            Открытый
+            {tr("Открытый", "Open")}
           </button>
         </span>
         <span className="address__hint">
           {open
-            ? "Зайдёт любой, у кого есть адрес. Мешающих — выгнать или запретить им говорить в меню человека."
-            : "Зайдут только те, кому вы дали ссылку-приглашение."}
+            ? tr(
+                "Зайдёт любой, у кого есть адрес. Мешающих — выгнать или запретить им говорить в меню человека.",
+                "Anyone with the address can join. Troublemakers can be kicked or silenced from a person’s menu.",
+              )
+            : tr("Зайдут только те, кому вы дали ссылку-приглашение.", "Only people you gave the invite link can join.")}
         </span>
         {entry && <span className="name-edit__error">{entry}</span>}
       </div>
 
       <div className="address">
         <span id="friends-address-label" className="address__label">
-          Адрес в ссылке
+          {tr("Адрес в ссылке", "Address in the link")}
         </span>
         <Select
           id="friends-address"
@@ -125,8 +129,8 @@ export function FriendsLink({
           <form className="address__custom" onSubmit={saveHost}>
             <input
               className="name-edit__input"
-              placeholder="mycamp.duckdns.org или 85.12.34.56"
-              aria-label="Свой адрес: домен или IP"
+              placeholder={tr("mycamp.duckdns.org или 85.12.34.56", "mycamp.duckdns.org or 85.12.34.56")}
+              aria-label={tr("Свой адрес: домен или IP", "Custom address: domain or IP")}
               value={host}
               spellCheck={false}
               onChange={(e) => {
@@ -135,7 +139,7 @@ export function FriendsLink({
               }}
             />
             <button type="submit" className="small-button small-button--accent" disabled={host.trim() === "" || !hostChanged}>
-              Применить
+              {tr("Применить", "Apply")}
             </button>
           </form>
         )}
@@ -147,7 +151,12 @@ export function FriendsLink({
           </span>
         )}
         {error && <span className="name-edit__error">{error}</span>}
-        <span className="address__hint">Смена адреса перезапускает сервер: разговор прервётся на пару секунд.</span>
+        <span className="address__hint">
+          {tr(
+            "Смена адреса перезапускает сервер: разговор прервётся на пару секунд.",
+            "Changing the address restarts the server: voice drops for a couple of seconds.",
+          )}
+        </span>
       </div>
     </section>
   );

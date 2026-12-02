@@ -143,9 +143,10 @@ impl Camps {
                 return Ok(None);
             };
             if PhotoFormat::sniff(&photo.bytes).is_none() {
-                return Err(CampError::from(
+                return Err(CampError::from(oc_i18n::tr!(
                     "Это не фото: подойдёт JPEG, PNG, WebP или GIF",
-                ));
+                    "That’s not a photo: JPEG, PNG, WebP or GIF will do"
+                )));
             }
             let hash = match client.upload_photo(&session, photo.bytes.clone()).await {
                 Err(ClientError::Api(ErrorCode::Unauthorized)) => {
@@ -205,10 +206,14 @@ impl Camps {
             other => other,
         }
         .map_err(|e| match e {
-            ClientError::Api(ErrorCode::Forbidden) => {
-                "Удалить можно своё сообщение или сообщение того, у кого роль ниже".to_owned()
+            ClientError::Api(ErrorCode::Forbidden) => oc_i18n::tr!(
+                "Удалить можно своё сообщение или сообщение того, у кого роль ниже",
+                "You can delete your own messages or those of someone with a lower role"
+            )
+            .to_owned(),
+            ClientError::Api(ErrorCode::NotFound) => {
+                oc_i18n::tr!("Этого сообщения уже нет", "This message no longer exists").to_owned()
             }
-            ClientError::Api(ErrorCode::NotFound) => "Этого сообщения уже нет".to_owned(),
             other => describe(other),
         })
     }
@@ -219,7 +224,7 @@ impl Camps {
     /// A malformed hash, no such photo, unreachable camp.
     pub async fn photo(&self, id: &str, hash: &str) -> Result<Vec<u8>, CampError> {
         if !valid_hash(hash) {
-            return Err("Неверное имя фото".into());
+            return Err(oc_i18n::tr!("Неверное имя фото", "Wrong photo name").into());
         }
         let cached = self.dir.join(PHOTO_CACHE).join(hash);
         if let Ok(bytes) = fs::read(&cached) {
@@ -239,7 +244,11 @@ impl Camps {
         .map_err(chat_error)?;
         // The camp names a photo by its bytes: other bytes are not that photo.
         if avatar_hash(&bytes) != hash || PhotoFormat::sniff(&bytes).is_none() {
-            return Err("Сервер прислал не то фото".into());
+            return Err(oc_i18n::tr!(
+                "Сервер прислал не то фото",
+                "The server sent the wrong photo"
+            )
+            .into());
         }
         if let Err(e) =
             fs::create_dir_all(self.dir.join(PHOTO_CACHE)).and_then(|()| fs::write(&cached, &bytes))
@@ -285,7 +294,11 @@ impl Camps {
             }
         })?;
         if !known {
-            return Err("Этот сервер больше не в списке".into());
+            return Err(oc_i18n::tr!(
+                "Этот сервер больше не в списке",
+                "This server is no longer in the list"
+            )
+            .into());
         }
         if moved {
             self.chat_update(ChatUpdate::Read {
@@ -344,9 +357,9 @@ impl Camps {
 /// A chat refusal as a sentence for the UI.
 fn chat_error(e: ClientError) -> CampError {
     match e {
-        ClientError::Api(ErrorCode::NotFound) => "Этого чата на сервере уже нет".into(),
+        ClientError::Api(ErrorCode::NotFound) => oc_i18n::tr!("Этого чата на сервере уже нет", "This chat is no longer on the server").into(),
         ClientError::Api(ErrorCode::BadRequest) => {
-            "Сервер не принял сообщение: до 2000 символов, фото — до 2 МБ, GIF — до 8 МБ".into()
+            oc_i18n::tr!("Сервер не принял сообщение: до 2000 символов, фото — до 2 МБ, GIF — до 8 МБ", "The server didn’t accept the message: up to 2000 characters, photos up to 2 MB, GIFs up to 8 MB").into()
         }
         other => describe(other),
     }

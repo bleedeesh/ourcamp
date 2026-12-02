@@ -336,7 +336,7 @@ pub struct Engine {
 }
 
 fn mixer_error(e: MixerError) -> EngineError {
-    format!("Микшер: {e}")
+    oc_i18n::trf!("Микшер: {e}", "Mixer: {e}")
 }
 
 fn lock(live: &Mutex<Live>) -> MutexGuard<'_, Live> {
@@ -354,7 +354,7 @@ impl Engine {
         let alarm = Arc::<Alarm>::default();
         let output_latency = DeviceLatency::default();
         let opened = output::open::<SourceKey>(None, &output_latency, &alarm)
-            .map_err(|e| format!("Звук недоступен: {e}"))?;
+            .map_err(|e| oc_i18n::trf!("Звук недоступен: {e}", "Sound is unavailable: {e}"))?;
         let output = opened.output;
         let synthetic = std::env::var("OC_VOICE")
             .is_ok_and(|v| v == "synthetic")
@@ -475,7 +475,11 @@ impl Engine {
     /// The device could not be opened; the old one keeps playing and nothing is saved.
     pub async fn set_output(&self, chosen: Option<String>) -> Result<SoundView, EngineError> {
         if !self.needs_room() {
-            return Err("С OC_VOICE=synthetic устройство не меняется".to_owned());
+            return Err(oc_i18n::tr!(
+                "С OC_VOICE=synthetic устройство не меняется",
+                "With OC_VOICE=synthetic the device doesn’t change"
+            )
+            .to_owned());
         }
         let listing = listing().await?;
         let _transition = self.transitions.lock().await;
@@ -664,7 +668,7 @@ impl Engine {
         };
         // Muted for good: frames never leave it.
         let mic = MicPipeline::start(chosen, &taps, latency, true, control, alarm)
-            .map_err(|message| format!("Микрофон: {message}"))?;
+            .map_err(|message| oc_i18n::trf!("Микрофон: {message}", "Microphone: {message}"))?;
         self.lock().check = Some(mic);
         Ok(())
     }
@@ -703,7 +707,7 @@ impl Engine {
             )
         };
         let opened = output::open::<SourceKey>(chosen.as_deref(), &latency, &alarm)
-            .map_err(|e| format!("Звук: {e}"))?;
+            .map_err(|e| oc_i18n::trf!("Звук: {e}", "Sound: {e}"))?;
         let mut mixer = opened.mixer;
         mixer
             .set_master_gain(percent_to_gain(volume))
@@ -757,19 +761,25 @@ impl Engine {
             )
         };
         let mic = MicPipeline::start(chosen, &taps, latency, muted, control, alarm)
-            .map_err(|message| format!("Микрофон: {message}"))?;
+            .map_err(|message| oc_i18n::trf!("Микрофон: {message}", "Microphone: {message}"))?;
         let published = {
             let mut live = self.lock();
             mic.set_muted(live.mic_muted);
             live.local_level = Some(mic.level());
-            let session = live.session.as_mut().ok_or("Сначала зайдите в канал")?;
+            let session = live.session.as_mut().ok_or(oc_i18n::tr!(
+                "Сначала зайдите в канал",
+                "Join a channel first"
+            ))?;
             let published = session.room.replace_mic(mic.source());
             session.mic = mic;
             published
         };
-        published
-            .await
-            .map_err(|e| format!("Не удалось включить микрофон в комнате: {e}"))
+        published.await.map_err(|e| {
+            oc_i18n::trf!(
+                "Не удалось включить микрофон в комнате: {e}",
+                "Couldn’t turn on the microphone in the channel: {e}"
+            )
+        })
     }
 
     /// Brings what is open in line with the system: the chosen device came back or left, the
@@ -939,7 +949,9 @@ impl Engine {
         let joined = match (synthetic, access) {
             (true, _) => self.join_synthetic(members),
             (false, Some(access)) => self.join_room(access).await,
-            (false, None) => Err("Нет доступа к комнате".into()),
+            (false, None) => {
+                Err(oc_i18n::tr!("Нет доступа к комнате", "No access to the channel").into())
+            }
         };
         if joined.is_err() {
             self.check_again();
@@ -996,7 +1008,7 @@ impl Engine {
         // If anything below fails or this future is dropped, dropping `mic` returns the
         // tap to `taps` (see `TapSlot`).
         let mic = MicPipeline::start(device, &taps, output_latency, mic_muted, control, alarm)
-            .map_err(|message| format!("Микрофон: {message}"))?;
+            .map_err(|message| oc_i18n::trf!("Микрофон: {message}", "Microphone: {message}"))?;
         let session_id = {
             let mut live = self.lock();
             live.next_session_id += 1;
@@ -1085,7 +1097,10 @@ impl Engine {
         let _transition = self.transitions.lock().await;
         let (room, previous) = {
             let mut live = self.lock();
-            let session = live.session.as_mut().ok_or("Сначала зайдите в канал")?;
+            let session = live.session.as_mut().ok_or(oc_i18n::tr!(
+                "Сначала зайдите в канал",
+                "Join a channel first"
+            ))?;
             (
                 (session.room.room(), session.room.stun()),
                 session.stream.take(),
@@ -1143,7 +1158,13 @@ impl Engine {
             let live = self.lock();
             live.announce_stream(
                 false,
-                Some("Стрим остановился: окно закрыто или экран недоступен".to_owned()),
+                Some(
+                    oc_i18n::tr!(
+                        "Стрим остановился: окно закрыто или экран недоступен",
+                        "The stream stopped: the window was closed or the screen is unavailable"
+                    )
+                    .to_owned(),
+                ),
             );
             live.play(Cue::StreamStopped);
         }
@@ -1178,7 +1199,10 @@ impl Engine {
         let _transition = self.transitions.lock().await;
         let (room, previous) = {
             let mut live = self.lock();
-            let session = live.session.as_mut().ok_or("Сначала зайдите в канал")?;
+            let session = live.session.as_mut().ok_or(oc_i18n::tr!(
+                "Сначала зайдите в канал",
+                "Join a channel first"
+            ))?;
             if let Some(viewer) = session.viewer.as_ref().filter(|v| v.user_id() == user_id) {
                 viewer.raise();
                 return Ok(());
@@ -1192,8 +1216,12 @@ impl Engine {
         if let Some(previous) = previous {
             previous.close().await;
         }
-        let window = crate::windows::open_stream(app, &name)
-            .map_err(|e| format!("Не удалось открыть окно стрима: {e}"))?;
+        let window = crate::windows::open_stream(app, &name).map_err(|e| {
+            oc_i18n::trf!(
+                "Не удалось открыть окно стрима: {e}",
+                "Couldn’t open the stream window: {e}"
+            )
+        })?;
         let outlet = StreamOutlet {
             live: Arc::downgrade(&self.live),
         };
@@ -1211,7 +1239,11 @@ impl Engine {
                 viewer.announce();
                 session.viewer = Some(viewer);
             }
-            None => return Err("Сначала зайдите в канал".to_owned()),
+            None => {
+                return Err(
+                    oc_i18n::tr!("Сначала зайдите в канал", "Join a channel first").to_owned(),
+                )
+            }
         }
         Ok(())
     }

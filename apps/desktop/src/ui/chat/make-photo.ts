@@ -1,5 +1,6 @@
 import type { OutgoingPhoto } from "../../engine/camp-api.ts";
 import { fitWithin, gifRefusal, isMovingWebp, MAX_GIF_SIDE, MAX_PHOTO_BYTES, photoType } from "../../domain/photo.ts";
+import { tr } from "@ourcamp/ui/i18n.ts";
 
 /** Encodings to try, best first: WebP where the webview makes it, then JPEG. */
 const ENCODINGS: ReadonlyArray<readonly [type: string, quality: number]> = [
@@ -27,7 +28,7 @@ export async function makePhoto(file: Blob): Promise<OutgoingPhoto> {
     // Turned as the camera meant it (EXIF orientation), then the metadata is gone.
     bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
   } catch {
-    throw new Error("Это не картинка — подойдёт JPEG, PNG, WebP или GIF");
+    throw new Error(tr("Это не картинка — подойдёт JPEG, PNG, WebP или GIF", "That’s not an image — JPEG, PNG, WebP or GIF will do"));
   }
   const head = new Uint8Array(await file.slice(0, 21).arrayBuffer());
   if (isMovingWebp(head) && file.size <= MAX_PHOTO_BYTES && Math.max(bitmap.width, bitmap.height) <= MAX_GIF_SIDE) {
@@ -47,7 +48,7 @@ export async function makePhoto(file: Blob): Promise<OutgoingPhoto> {
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("Не получилось обработать картинку");
+  if (!context) throw new Error(tr("Не получилось обработать картинку", "Couldn’t process the image"));
   context.imageSmoothingQuality = "high";
   context.drawImage(bitmap, 0, 0, width, height);
   bitmap.close();
@@ -58,5 +59,5 @@ export async function makePhoto(file: Blob): Promise<OutgoingPhoto> {
       return { bytes: new Uint8Array(await blob.arrayBuffer()), width, height };
     }
   }
-  throw new Error("Фото слишком большое даже после сжатия — попробуйте другое");
+  throw new Error(tr("Фото слишком большое даже после сжатия — попробуйте другое", "The photo is too big even after compression — try another one"));
 }

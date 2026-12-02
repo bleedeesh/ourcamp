@@ -236,7 +236,10 @@ fn same_secret(a: &[u8], b: &[u8]) -> bool {
 
 async fn status(State(control): State<Control>, headers: HeaderMap) -> Response {
     if !allowed(&control, &headers) {
-        return refused(StatusCode::UNAUTHORIZED, "неверный ключ управления");
+        return refused(
+            StatusCode::UNAUTHORIZED,
+            oc_i18n::tr!("неверный ключ управления", "wrong control key"),
+        );
     }
     let state = control.camp.borrow().as_ref().clone();
     let link = if state.open {
@@ -260,14 +263,21 @@ fn person(state: &CampState, who: &str) -> Result<(String, String), String> {
         .collect();
     match found.as_slice() {
         [one] => Ok((one.user_id.clone(), one.name.clone())),
-        [] => Err(format!("на сервере нет «{who}»")),
-        many => Err(format!(
-            "«{who}» зовут нескольких — укажите id: {}",
-            many.iter()
+        [] => Err(oc_i18n::trf!(
+            "на сервере нет «{who}»",
+            "nobody called “{who}” on the server"
+        )),
+        many => {
+            let ids = many
+                .iter()
                 .map(|m| m.user_id.as_str())
                 .collect::<Vec<_>>()
-                .join(", ")
-        )),
+                .join(", ");
+            Err(oc_i18n::trf!(
+                "«{who}» зовут нескольких — укажите id: {ids}",
+                "several people are called “{who}” — give an id: {ids}"
+            ))
+        }
     }
 }
 
@@ -284,40 +294,67 @@ fn channel(state: &CampState, channel: &str) -> Result<(String, String), String>
         .collect();
     match found.as_slice() {
         [one] => Ok((one.id.clone(), one.name.clone())),
-        [] => Err(format!("нет канала «{channel}»")),
-        many => Err(format!(
-            "каналов «{channel}» несколько — укажите id: {}",
-            many.iter()
+        [] => Err(oc_i18n::trf!(
+            "нет канала «{channel}»",
+            "no channel “{channel}”"
+        )),
+        many => {
+            let ids = many
+                .iter()
                 .map(|c| c.id.as_str())
                 .collect::<Vec<_>>()
-                .join(", ")
-        )),
+                .join(", ");
+            Err(oc_i18n::trf!(
+                "каналов «{channel}» несколько — укажите id: {ids}",
+                "several channels are called “{channel}” — give an id: {ids}"
+            ))
+        }
     }
 }
 
 fn managed(e: &ManageError) -> String {
     match e {
-        ManageError::NotFound => "такого участника или канала уже нет".into(),
-        ManageError::BadName(max) => format!("название — от 1 до {max} символов"),
-        ManageError::AfkIsPermanent => {
-            "канал AFK не удаляется — его можно только переименовать".into()
+        ManageError::NotFound => oc_i18n::tr!(
+            "такого участника или канала уже нет",
+            "that member or channel is gone"
+        )
+        .into(),
+        ManageError::BadName(max) => oc_i18n::trf!(
+            "название — от 1 до {max} символов",
+            "a name is 1 to {max} characters"
+        ),
+        ManageError::AfkIsPermanent => oc_i18n::tr!(
+            "канал AFK не удаляется — его можно только переименовать",
+            "the AFK channel can’t be removed — only renamed"
+        )
+        .into(),
+        ManageError::NotInVoice => oc_i18n::tr!(
+            "этот человек сейчас не в голосовом канале",
+            "this person isn’t in a voice channel now"
+        )
+        .into(),
+        ManageError::NotACampfire => oc_i18n::tr!(
+            "перенести можно только в голосовой канал",
+            "people can only be moved to a voice channel"
+        )
+        .into(),
+        ManageError::Store(e) => {
+            oc_i18n::trf!("не удалось сохранить: {e}", "couldn’t save: {e}")
         }
-        ManageError::NotInVoice => "этот человек сейчас не в голосовом канале".into(),
-        ManageError::NotACampfire => "перенести можно только в голосовой канал".into(),
-        ManageError::Store(e) => format!("не удалось сохранить: {e}"),
-        ManageError::RoomNotClosed(e) | ManageError::LiveKit(e) => {
-            format!("сохранено, но голосовой сервер не ответил: {e}")
-        }
+        ManageError::RoomNotClosed(e) | ManageError::LiveKit(e) => oc_i18n::trf!(
+            "сохранено, но голосовой сервер не ответил: {e}",
+            "saved, but the voice server didn’t answer: {e}"
+        ),
     }
 }
 
 /// A role as people say it.
 #[must_use]
-pub const fn role_name(role: Role) -> &'static str {
+pub fn role_name(role: Role) -> &'static str {
     match role {
-        Role::Member => "участник",
-        Role::Moderator => "модератор",
-        Role::Admin => "админ",
+        Role::Member => oc_i18n::tr!("участник", "member"),
+        Role::Moderator => oc_i18n::tr!("модератор", "moderator"),
+        Role::Admin => oc_i18n::tr!("админ", "admin"),
     }
 }
 
@@ -331,14 +368,17 @@ async fn run(control: &Control, command: Command) -> Result<String, String> {
             let (id, name) = person(&state, &who)?;
             done(
                 m.set_role(&id, role).await,
-                format!("{name} — теперь {}", role_name(role)),
+                oc_i18n::trf!("{name} — теперь {}", "{name} is now {}", role_name(role)),
             )
         }
         Command::Rename { name } => {
             let shown = name.trim().to_owned();
             done(
                 m.rename_camp(&name).await,
-                format!("сервер называется «{shown}»"),
+                oc_i18n::trf!(
+                    "сервер называется «{shown}»",
+                    "the server is now called “{shown}”"
+                ),
             )
         }
         Command::AddChannel { name, text } => {
@@ -349,7 +389,14 @@ async fn run(control: &Control, command: Command) -> Result<String, String> {
             };
             m.create_channel(&name, kind)
                 .await
-                .map(|c| format!("добавлен канал «{}» ({})", c.name, c.id))
+                .map(|c| {
+                    oc_i18n::trf!(
+                        "добавлен канал «{}» ({})",
+                        "added channel “{}” ({})",
+                        c.name,
+                        c.id
+                    )
+                })
                 .map_err(|e| managed(&e))
         }
         Command::RenameChannel {
@@ -360,26 +407,32 @@ async fn run(control: &Control, command: Command) -> Result<String, String> {
             let shown = name.trim().to_owned();
             done(
                 m.rename_channel(&id, &name).await,
-                format!("«{old}» теперь «{shown}»"),
+                oc_i18n::trf!("«{old}» теперь «{shown}»", "“{old}” is now “{shown}”"),
             )
         }
         Command::RemoveChannel { channel: which } => {
             let (id, old) = channel(&state, &which)?;
-            done(m.delete_channel(&id).await, format!("канал «{old}» удалён"))
+            done(
+                m.delete_channel(&id).await,
+                oc_i18n::trf!("канал «{old}» удалён", "channel “{old}” removed"),
+            )
         }
         Command::Kick { who } => {
             let (id, name) = person(&state, &who)?;
             done(
                 m.kick(&id).await,
-                format!("{name} выгнан — вернуться можно по ссылке для друзей"),
+                oc_i18n::trf!(
+                    "{name} выгнан — вернуться можно по ссылке для друзей",
+                    "{name} was kicked — the link for friends still lets them back in"
+                ),
             )
         }
         Command::Silence { who, silenced } => {
             let (id, name) = person(&state, &who)?;
             let text = if silenced {
-                format!("{name}: говорить запрещено")
+                oc_i18n::trf!("{name}: говорить запрещено", "{name}: silenced")
             } else {
-                format!("{name}: снова может говорить")
+                oc_i18n::trf!("{name}: снова может говорить", "{name}: may speak again")
             };
             done(m.set_silenced(&id, silenced).await, text)
         }
@@ -388,37 +441,54 @@ async fn run(control: &Control, command: Command) -> Result<String, String> {
             let (channel_id, channel_name) = channel(&state, &to)?;
             done(
                 m.move_member(&id, &channel_id).await,
-                format!("{name} переходит в «{channel_name}»"),
+                oc_i18n::trf!(
+                    "{name} переходит в «{channel_name}»",
+                    "{name} moves to “{channel_name}”"
+                ),
             )
         }
-        Command::Open { open } => {
-            let text = if open {
-                "сервер открытый: зайдёт любой, у кого есть адрес"
-            } else {
-                "сервер по приглашению: новым нужна ссылка для друзей"
-            };
-            done(m.set_open(open).await, text.into())
-        }
-        Command::Upload { mbps } => {
-            let limit = oc_proto::stream_limit(mbps);
-            let text = match mbps {
-                Some(mbps) => format!("отдача {mbps} Мбит/с: {}", streams_at_once(limit)),
-                None => format!("отдача не указана: {}", streams_at_once(limit)),
-            };
-            done(m.set_upload(mbps).await, text)
-        }
+        Command::Open { open } => done(m.set_open(open).await, open_said(open).into()),
+        Command::Upload { mbps } => done(m.set_upload(mbps).await, upload_said(mbps)),
     }
 }
 
-/// «до 1 стрима сразу», «до 4 стримов сразу» (ADR-0091).
+/// The answer to `open` / `invite-only`.
+fn open_said(open: bool) -> &'static str {
+    if open {
+        oc_i18n::tr!(
+            "сервер открытый: зайдёт любой, у кого есть адрес",
+            "the server is open: anyone with the address can come in"
+        )
+    } else {
+        oc_i18n::tr!(
+            "сервер по приглашению: новым нужна ссылка для друзей",
+            "the server is invite-only: newcomers need the link for friends"
+        )
+    }
+}
+
+/// The answer to `upload`: the speed and the streams it allows.
+fn upload_said(mbps: Option<u32>) -> String {
+    let streams = streams_at_once(oc_proto::stream_limit(mbps));
+    match mbps {
+        Some(mbps) => oc_i18n::trf!(
+            "отдача {mbps} Мбит/с: {streams}",
+            "upload {mbps} Mbit/s: {streams}"
+        ),
+        None => oc_i18n::trf!("отдача не указана: {streams}", "upload not set: {streams}"),
+    }
+}
+
+/// «до 1 стрима сразу», «до 4 стримов сразу»; "up to 4 streams at once" (ADR-0091).
 #[must_use]
 pub fn streams_at_once(limit: u32) -> String {
-    let word = if limit % 10 == 1 && limit % 100 != 11 {
-        "стрима"
-    } else {
-        "стримов"
-    };
-    format!("до {limit} {word} сразу")
+    // After «до» Russian takes the genitive: 1 стрима, 2 стримов, 5 стримов.
+    let word = oc_i18n::plural(
+        u64::from(limit),
+        ["стрима", "стримов", "стримов"],
+        ["stream", "streams"],
+    );
+    oc_i18n::trf!("до {limit} {word} сразу", "up to {limit} {word} at once")
 }
 
 async fn command(
@@ -427,10 +497,16 @@ async fn command(
     body: Result<Json<Command>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
     if !allowed(&control, &headers) {
-        return refused(StatusCode::UNAUTHORIZED, "неверный ключ управления");
+        return refused(
+            StatusCode::UNAUTHORIZED,
+            oc_i18n::tr!("неверный ключ управления", "wrong control key"),
+        );
     }
     let Ok(Json(command)) = body else {
-        return refused(StatusCode::BAD_REQUEST, "непонятная команда");
+        return refused(
+            StatusCode::BAD_REQUEST,
+            oc_i18n::tr!("непонятная команда", "unknown command"),
+        );
     };
     match run(&control, command).await {
         Ok(text) => {
@@ -460,10 +536,14 @@ pub enum CallError {
 impl std::fmt::Display for CallError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NotRunning => f.write_str(
+            Self::NotRunning => f.write_str(oc_i18n::tr!(
                 "сервер в этой папке данных не запущен (запустите oc-server, или укажите --data)",
-            ),
-            Self::Unreachable(why) => write!(f, "сервер не отвечает: {why}"),
+                "no server is running in this data folder (start oc-server, or give --data)"
+            )),
+            Self::Unreachable(why) => f.write_str(&oc_i18n::trf!(
+                "сервер не отвечает: {why}",
+                "the server doesn’t answer: {why}"
+            )),
             Self::Refused(why) => f.write_str(why),
         }
     }

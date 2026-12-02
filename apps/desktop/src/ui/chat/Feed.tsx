@@ -8,6 +8,7 @@ import type { ChatMessage, ChatPhoto } from "../../engine/camp-api.ts";
 import { Avatar } from "../Avatar.tsx";
 import { useChat, useChatController } from "./chat-context.tsx";
 import { LinkCardView, MessageText } from "./LinkParts.tsx";
+import { tr } from "@ourcamp/ui/i18n.ts";
 
 /** Closer to the bottom than this counts as "at the end": new messages keep it there. */
 const AT_END_PX = 48;
@@ -109,20 +110,20 @@ export function Feed({ onView }: { onView: (url: string) => void }) {
 
   return (
     <div className="feed">
-      <div className="feed__scroller" ref={scroller} onScroll={scrolled} role="log" aria-live="polite" aria-label="Сообщения">
+      <div className="feed__scroller" ref={scroller} onScroll={scrolled} role="log" aria-live="polite" aria-label={tr("Сообщения", "Messages")}>
         <div className="feed__spacer" />
-        {thread?.loading && (messages?.length ?? 0) > 0 && <p className="feed__note">Загружаем…</p>}
-        {thread?.complete && (messages?.length ?? 0) > 0 && <p className="feed__note">Начало чата</p>}
+        {thread?.loading && (messages?.length ?? 0) > 0 && <p className="feed__note">{tr("Загружаем…", "Loading…")}</p>}
+        {thread?.complete && (messages?.length ?? 0) > 0 && <p className="feed__note">{tr("Начало чата", "Start of the chat")}</p>}
         {thread?.error && <p className="feed__note feed__note--error">{thread.error}</p>}
         {thread && !thread.loading && !thread.error && items.length === 0 && (
-          <p className="feed__quiet">Здесь пока тихо — напишите первым</p>
+          <p className="feed__quiet">{tr("Здесь пока тихо — напишите первым", "It’s quiet here — be the first to write")}</p>
         )}
         {items.map((item) => (
           <FeedRow key={item.key} item={item} members={members} onView={onView} />
         ))}
       </div>
       {showJump && (
-        <button type="button" className="feed__jump" aria-label="К новым сообщениям" onClick={jumpToEnd}>
+        <button type="button" className="feed__jump" aria-label={tr("К новым сообщениям", "Jump to new messages")} onClick={jumpToEnd}>
           <Icon name="chevron" size={18} />
         </button>
       )}
@@ -143,7 +144,7 @@ function FeedRow({
   if (item.kind === "unread") {
     return (
       <p className="feed__unread">
-        <span>Новые сообщения</span>
+        <span>{tr("Новые сообщения", "New messages")}</span>
       </p>
     );
   }
@@ -205,8 +206,8 @@ function MessageRow({
           />
         )}
         {asking && (
-          <div className="message__confirm" role="group" aria-label="Удалить сообщение">
-            <span>Удалить для всех?</span>
+          <div className="message__confirm" role="group" aria-label={tr("Удалить сообщение", "Delete message")}>
+            <span>{tr("Удалить для всех?", "Delete for everyone?")}</span>
             <button
               type="button"
               className="message__confirm-yes"
@@ -215,16 +216,16 @@ function MessageRow({
                 void chat.deleteMessage(message.channelId, message.seq);
               }}
             >
-              Удалить
+              {tr("Удалить", "Delete")}
             </button>
             <button type="button" className="message__confirm-no" onClick={() => setAsking(false)}>
-              Отмена
+              {tr("Отмена", "Cancel")}
             </button>
           </div>
         )}
       </div>
       {mayDelete && !asking && (
-        <button type="button" className="message__delete" aria-label="Удалить сообщение" title="Удалить" onClick={() => setAsking(true)}>
+        <button type="button" className="message__delete" aria-label={tr("Удалить сообщение", "Delete message")} title={tr("Удалить", "Delete")} onClick={() => setAsking(true)}>
           <Icon name="trash" size={14} />
         </button>
       )}
@@ -265,14 +266,14 @@ function MessagePhoto({ photo, onView }: { photo: ChatPhoto; onView: (url: strin
       type="button"
       className="message__photo"
       style={style}
-      aria-label="Открыть фото"
+      aria-label={tr("Открыть фото", "Open photo")}
       disabled={url === null}
       onClick={() => url !== null && onView(url)}
     >
       {url !== null ? (
         <img src={url} alt="" draggable={false} />
       ) : (
-        <span className="message__photo-wait">{failed ? "Фото не загрузилось" : ""}</span>
+        <span className="message__photo-wait">{failed ? tr("Фото не загрузилось", "The photo didn’t load") : ""}</span>
       )}
     </button>
   );

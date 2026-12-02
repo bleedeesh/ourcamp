@@ -28,6 +28,7 @@ import { isTauri, TauriEngine } from "../../engine/tauri-engine.ts";
 import { Avatar } from "../Avatar.tsx";
 import { AvatarSourceContext } from "../avatar-url.ts";
 import { useCampAvatars, useCampNow } from "../use-camp-now.ts";
+import { tr } from "@ourcamp/ui/i18n.ts";
 
 const api: CampApi = isTauri() ? new TauriCampApi() : new DemoCampApi();
 const engine: VoiceEngine = isTauri() ? new TauriEngine() : new DemoEngine(DEMO_SELF_ID);
@@ -121,11 +122,11 @@ export function OverlayApp() {
               className="overlay__state"
               data-off={own.micMuted || undefined}
               data-speaking={talking || undefined}
-              aria-label={own.micMuted ? "Микрофон выключен" : "Микрофон включён"}
+              aria-label={own.micMuted ? tr("Микрофон выключен", "Mic muted") : tr("Микрофон включён", "Mic on")}
             >
               <Icon name={own.micMuted ? "micOff" : "mic"} size={14} />
             </span>
-            <span className="overlay__state" data-off={own.deafened || undefined} aria-label={own.deafened ? "Звук выключен" : "Звук включён"}>
+            <span className="overlay__state" data-off={own.deafened || undefined} aria-label={own.deafened ? tr("Звук выключен", "Deafened") : tr("Звук включён", "Sound on")}>
               <Icon name={own.deafened ? "headphonesOff" : "headphones"} size={14} />
             </span>
             {streaming && (
@@ -147,7 +148,7 @@ export function OverlayApp() {
               {row.micMuted && <Icon name="micOff" size={12} />}
             </div>
           ))}
-          {rows.more > 0 && <div className="overlay__more">и ещё {rows.more}</div>}
+          {rows.more > 0 && <div className="overlay__more">{tr(`и ещё ${rows.more}`, `and ${rows.more} more`)}</div>}
         </div>
       </div>
     </AvatarSourceContext.Provider>

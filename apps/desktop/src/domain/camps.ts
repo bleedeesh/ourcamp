@@ -8,6 +8,7 @@ import type {
   ChatUpdate,
   OpenCamp,
 } from "../engine/camp-api.ts";
+import { plural, tr } from "@ourcamp/ui/i18n.ts";
 import { advance, unreadCount, type SeqByChat } from "./chat.ts";
 import { createStore, type Store } from "../lib/store.ts";
 import { avatarColor, campShort, campfiresOf, mayEnter } from "./roster.ts";
@@ -270,7 +271,8 @@ export class CampsController {
     this.store.patch({ link, joinError: null });
     if (trimmed === "") return this.store.patch({ check: { state: "idle" } });
     if (!trimmed.toLowerCase().startsWith("ourcamp://")) {
-      return this.store.patch({ check: { state: "error", message: "Это не ссылка OurCamp — она начинается с ourcamp://" } });
+      const text = tr("Это не ссылка OurCamp — она начинается с ourcamp://", "This isn’t an OurCamp link — those start with ourcamp://");
+      return this.store.patch({ check: { state: "error", message: text } });
     }
     if (!looksComplete(trimmed)) {
       // Still being typed or cut short; say nothing until it could be complete.
@@ -347,8 +349,11 @@ export class CampsController {
       else await this.#open(next);
       this.store.patch({
         notice: told
-          ? `Вы покинули сервер «${name}»`
-          : `Сервер «${name}» убран из списка. Он сейчас недоступен, поэтому там вы пока числитесь участником`,
+          ? tr(`Вы покинули сервер «${name}»`, `You left the server “${name}”`)
+          : tr(
+              `Сервер «${name}» убран из списка. Он сейчас недоступен, поэтому там вы пока числитесь участником`,
+              `Server “${name}” was removed from the list. It’s unavailable right now, so you’re still listed as a member there`,
+            ),
       });
     } catch (err) {
       this.store.patch({ error: message(err) });
@@ -377,7 +382,7 @@ export class CampsController {
     if (currentId === null) return;
     try {
       await this.#copy(await this.#api.invite(currentId));
-      this.store.patch({ notice: "Ссылка-приглашение скопирована — отправьте её друзьям" });
+      this.store.patch({ notice: tr("Ссылка-приглашение скопирована — отправьте её друзьям", "Invite link copied — send it to your friends") });
     } catch (err) {
       this.store.patch({ error: message(err) });
     }
@@ -406,7 +411,12 @@ export class CampsController {
     const { camp, selfId } = this.#voice.store.get();
     const channel = camp.channels.find((c) => c.id === channelId);
     if (channel !== undefined && !mayEnter(camp, selfId, channel)) {
-      this.store.patch({ notice: "Канал закрыт: войти можно, только если перенесёт модератор или админ" });
+      this.store.patch({
+        notice: tr(
+          "Канал закрыт: войти можно, только если перенесёт модератор или админ",
+          "This channel is locked: only a moderator or an admin can move you in",
+        ),
+      });
       return;
     }
     return this.#voice.join(channelId);
@@ -416,7 +426,10 @@ export class CampsController {
   async createChannel(name: string, kind: "voice" | "text", closed: boolean): Promise<boolean> {
     const done = await this.#onCamp((id) => this.#api.createChannel(id, name.trim(), kind, kind === "voice" && closed));
     // Chats are not in the tree: say where it went.
-    if (done && kind === "text") this.store.patch({ notice: `Чат «${name.trim()}» создан — он в окне чата` });
+    if (done && kind === "text") {
+      const chat = name.trim();
+      this.store.patch({ notice: tr(`Чат «${chat}» создан — он в окне чата`, `Chat “${chat}” created — it’s in the chat window`) });
+    }
     return done;
   }
 
@@ -458,7 +471,12 @@ export class CampsController {
     const name = this.#voice.store.get().camp.members[userId]?.name ?? "";
     try {
       await this.#api.kick(currentId, userId);
-      this.store.patch({ notice: `«${name}» выгнан с сервера. Вернуться можно по приглашению` });
+      this.store.patch({
+        notice: tr(
+          `«${name}» выгнан с сервера. Вернуться можно по приглашению`,
+          `“${name}” was kicked from the server. They can come back with an invite`,
+        ),
+      });
     } catch (err) {
       this.store.patch({ error: message(err) });
     }
@@ -528,7 +546,9 @@ export class CampsController {
       if (this.#voice.store.get().channelId === null) return;
       await this.#voice.join(directive.channelId).catch(() => {});
       const channel = this.#voice.store.get().camp.channels.find((c) => c.id === directive.channelId);
-      if (channel) this.store.patch({ notice: `Вас перенесли в канал «${channel.name}»` });
+      if (channel) {
+        this.store.patch({ notice: tr(`Вас перенесли в канал «${channel.name}»`, `You were moved to the channel “${channel.name}”`) });
+      }
       return;
     }
     const wasOpen = directive.campId === this.store.get().currentId;
@@ -546,7 +566,12 @@ export class CampsController {
         if (next === undefined) this.store.patch({ view: "empty" });
         else await this.#open(next);
       }
-      this.store.patch({ notice: `Вас выгнали с сервера «${directive.campName}». Вернуться можно по приглашению` });
+      this.store.patch({
+        notice: tr(
+          `Вас выгнали с сервера «${directive.campName}». Вернуться можно по приглашению`,
+          `You were kicked from the server “${directive.campName}”. You can come back with an invite`,
+        ),
+      });
     } catch (err) {
       this.store.patch({ error: message(err) });
     }
@@ -576,7 +601,9 @@ export class CampsController {
       view: "camp",
       currentId: opened.id,
       offline: opened.offline,
-      error: opened.offline ? "Сервер сейчас недоступен — показаны последние известные каналы" : null,
+      error: opened.offline
+        ? tr("Сервер сейчас недоступен — показаны последние известные каналы", "The server is unavailable right now — showing the last known channels")
+        : null,
     });
   }
 }
@@ -587,9 +614,5 @@ function message(err: unknown): string {
 
 /** "3 канала", "5 каналов", "1 канал". */
 export function campfires(n: number): string {
-  const mod10 = n % 10;
-  const mod100 = n % 100;
-  if (mod10 === 1 && mod100 !== 11) return `${n} канал`;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} канала`;
-  return `${n} каналов`;
+  return `${n} ${plural(n, ["канал", "канала", "каналов"], ["channel", "channels"])}`;
 }

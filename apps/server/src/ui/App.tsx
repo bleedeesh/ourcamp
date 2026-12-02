@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type KeyboardEvent, type MouseEvent, 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Campfire } from "@ourcamp/ui/Campfire.tsx";
 import { Icon } from "@ourcamp/ui/Icon.tsx";
+import { tr } from "@ourcamp/ui/i18n.ts";
 import { DragGhost, useDragMove } from "@ourcamp/ui/useDragMove.tsx";
 
 import { isTauri, type ServerApi } from "../api.ts";
@@ -9,7 +10,7 @@ import {
   crowd,
   headline,
   loadLine,
-  ROLE_LABEL,
+  roleLabel,
   STARTING,
   voice,
   type Member,
@@ -21,6 +22,7 @@ import { Select } from "@ourcamp/ui/Select.tsx";
 import { UpdateBar } from "@ourcamp/ui/UpdateBar.tsx";
 import { APP_VERSION } from "@ourcamp/ui/version.ts";
 import { FriendsLink } from "./FriendsLink.tsx";
+import { LangSwitch } from "./LangSwitch.tsx";
 import { MemberAvatar } from "./MemberAvatar.tsx";
 import { MemberMenu, type MenuAt } from "./MemberMenu.tsx";
 import { UploadCard } from "./UploadCard.tsx";
@@ -35,13 +37,14 @@ function TitleBar() {
           OurCamp Server
         </span>
       </span>
-      <button type="button" className="titlebar__button" aria-label="Свернуть" onClick={() => void win()?.minimize()}>
+      <LangSwitch />
+      <button type="button" className="titlebar__button" aria-label={tr("Свернуть", "Minimize")} onClick={() => void win()?.minimize()}>
         <Icon name="minimize" size={14} />
       </button>
       <button
         type="button"
         className="titlebar__button titlebar__button--close"
-        aria-label="Закрыть"
+        aria-label={tr("Закрыть", "Close")}
         onClick={() => void win()?.close()}
       >
         <Icon name="close" size={14} />
@@ -50,7 +53,7 @@ function TitleBar() {
   );
 }
 
-const ROLES = (["member", "moderator", "admin"] as const).map((role) => ({ value: role, label: ROLE_LABEL[role] }));
+const roles = () => (["member", "moderator", "admin"] as const).map((role) => ({ value: role, label: roleLabel(role) }));
 
 /**
  * A member and the owner's hand on them: role (ADR-0026), silence and kick (ADR-0028).
@@ -62,15 +65,20 @@ function MemberRow({ member, api, drag, grab, openMenu }: { member: Member; api:
 
   if (kicking) {
     return (
-      <li className="member member--confirm" role="alertdialog" aria-label={`Выгнать ${member.name}`}>
-        <span className="member__question">Выгнать «{member.name}» с сервера? Вернуться можно по ссылке для друзей.</span>
+      <li className="member member--confirm" role="alertdialog" aria-label={tr(`Выгнать ${member.name}`, `Kick ${member.name}`)}>
+        <span className="member__question">
+          {tr(
+            `Выгнать «${member.name}» с сервера? Вернуться можно по ссылке для друзей.`,
+            `Kick “${member.name}” from the server? They can come back by the link for friends.`,
+          )}
+        </span>
         <span className="member__actions">
           <button
             type="button"
             className="small-button small-button--danger"
             onClick={() => void run(() => api.kick(member.userId)).then((ok) => ok && setKicking(false))}
           >
-            Выгнать
+            {tr("Выгнать", "Kick")}
           </button>
           <button
             type="button"
@@ -80,7 +88,7 @@ function MemberRow({ member, api, drag, grab, openMenu }: { member: Member; api:
               setKicking(false);
             }}
           >
-            Отмена
+            {tr("Отмена", "Cancel")}
           </button>
         </span>
         {error && <span className="member__error">{error}</span>}
@@ -112,38 +120,38 @@ function MemberRow({ member, api, drag, grab, openMenu }: { member: Member; api:
         <span className="member__line">
           <span className="member__name">{member.name}</span>
           {member.role === "admin" && (
-            <span className="member__crown" title="Админ">
+            <span className="member__crown" title={roleLabel("admin")}>
               <Icon name="crown" size={14} />
             </span>
           )}
           {member.role === "moderator" && (
-            <span className="member__shield" title="Модератор">
+            <span className="member__shield" title={roleLabel("moderator")}>
               <Icon name="shield" size={14} />
             </span>
           )}
           {member.silenced ? (
-            <span className="member__silenced" title="Говорить запрещено">
+            <span className="member__silenced" title={tr("Говорить запрещено", "Silenced")}>
               <Icon name="mic" off size={12} />
             </span>
           ) : (
             member.campfire !== null &&
             member.micMuted && (
-              <span className="member__muted" title="Микрофон выключен">
+              <span className="member__muted" title={tr("Микрофон выключен", "Mic muted")}>
                 <Icon name="mic" off size={14} />
               </span>
             )
           )}
         </span>
         <span className={member.campfire === null ? "member__where" : "member__where member__where--seated"}>
-          {member.campfire === null ? "не в голосе" : `в канале «${member.campfire}»`}
+          {member.campfire === null ? tr("не в голосе", "not in voice") : tr(`в канале «${member.campfire}»`, `in “${member.campfire}”`)}
         </span>
       </span>
       <span className="member__role">
         <Select<Role>
           size="compact"
-          label={`Роль: ${member.name}`}
+          label={tr(`Роль: ${member.name}`, `Role: ${member.name}`)}
           value={member.role}
-          options={ROLES}
+          options={roles()}
           onChange={(role) => void run(() => api.setRole(member.userId, role))}
         />
       </span>
@@ -153,8 +161,8 @@ function MemberRow({ member, api, drag, grab, openMenu }: { member: Member; api:
           className="icon-button"
           data-on={member.silenced || undefined}
           aria-pressed={member.silenced}
-          aria-label={member.silenced ? `Разрешить ${member.name} говорить` : `Запретить ${member.name} говорить`}
-          title={member.silenced ? "Разрешить говорить" : "Запретить говорить"}
+          aria-label={member.silenced ? tr(`Разрешить ${member.name} говорить`, `Allow ${member.name} to speak`) : tr(`Запретить ${member.name} говорить`, `Silence ${member.name}`)}
+          title={member.silenced ? tr("Разрешить говорить", "Allow speaking") : tr("Запретить говорить", "Silence")}
           onClick={() => void run(() => api.setSilenced(member.userId, !member.silenced))}
         >
           <Icon name="mic" off={!member.silenced} size={16} />
@@ -162,8 +170,8 @@ function MemberRow({ member, api, drag, grab, openMenu }: { member: Member; api:
         <button
           type="button"
           className="icon-button icon-button--danger"
-          aria-label={`Выгнать ${member.name}`}
-          title="Выгнать с сервера"
+          aria-label={tr(`Выгнать ${member.name}`, `Kick ${member.name}`)}
+          title={tr("Выгнать с сервера", "Kick from server")}
           onClick={() => {
             clear();
             setKicking(true);
@@ -222,7 +230,10 @@ export function App({ api }: { api: ServerApi }) {
             {load !== null && (
               <span
                 className="status__load"
-                title="Сколько сервер отдаёт участникам: голос каждого идёт каждому слушателю. Это занимает исходящий канал вашего интернета."
+                title={tr(
+                  "Сколько сервер отдаёт участникам: голос каждого идёт каждому слушателю. Это занимает исходящий канал вашего интернета.",
+                  "How much the server sends to members: everyone’s voice goes to every listener. It takes your internet’s upload.",
+                )}
               >
                 {load}
               </span>
@@ -234,7 +245,7 @@ export function App({ api }: { api: ServerApi }) {
           <section className="failure">
             <pre className="failure__message">{phase.message}</pre>
             <button type="button" className="button button--accent" onClick={() => void api.retry()}>
-              Попробовать снова
+              {tr("Попробовать снова", "Try again")}
             </button>
           </section>
         )}
@@ -280,8 +291,8 @@ export function App({ api }: { api: ServerApi }) {
 
         <footer className="footer">
           <span>{voice(status)}</span>
-          {status.address !== null && <span>Адрес: {status.address}</span>}
-          {status.fingerprint !== null && <span className="footer__fp">Отпечаток: {status.fingerprint}</span>}
+          {status.address !== null && <span>{tr("Адрес", "Address")}: {status.address}</span>}
+          {status.fingerprint !== null && <span className="footer__fp">{tr("Отпечаток", "Fingerprint")}: {status.fingerprint}</span>}
           <span>OurCamp Server {APP_VERSION}</span>
         </footer>
       </main>

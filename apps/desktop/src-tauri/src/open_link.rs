@@ -6,11 +6,12 @@
 /// # Errors
 /// A sentence for the window: not an address of the web, or no browser to take it.
 pub fn open(link: &str) -> Result<(), String> {
-    let address =
-        oc_link_preview::web_address(link).ok_or_else(|| "Эту ссылку открыть нельзя".to_owned())?;
+    let address = oc_link_preview::web_address(link).ok_or_else(|| {
+        oc_i18n::tr!("Эту ссылку открыть нельзя", "This link can’t be opened").to_owned()
+    })?;
     hand_over(&address).map_err(|e| {
         eprintln!("[ourcamp] open link: {e}");
-        "Не получилось открыть браузер".to_owned()
+        oc_i18n::tr!("Не получилось открыть браузер", "Couldn’t open the browser").to_owned()
     })
 }
 

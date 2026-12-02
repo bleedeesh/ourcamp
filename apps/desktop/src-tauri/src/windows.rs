@@ -16,6 +16,18 @@ pub const STREAM_START: &str = "stream-start";
 /// The settings window's label. Must match `capabilities/default.json`.
 pub const SETTINGS: &str = "settings";
 
+/// The title of a window whose title is fixed, in the current language (the taskbar and
+/// Alt+Tab show it). `None` for the main window (always "OurCamp") and the stream's.
+pub fn title(label: &str) -> Option<&'static str> {
+    Some(match label {
+        CHAT => oc_i18n::tr!("Чат — OurCamp", "Chat — OurCamp"),
+        STREAM_START => oc_i18n::tr!("Начать стрим — OurCamp", "Start a stream — OurCamp"),
+        SETTINGS => oc_i18n::tr!("Настройки — OurCamp", "Settings — OurCamp"),
+        crate::overlay::OVERLAY => oc_i18n::tr!("Оверлей — OurCamp", "Overlay — OurCamp"),
+        _ => return None,
+    })
+}
+
 /// Logical size of a new chat window, as in the mockup.
 const CHAT_SIZE: (f64, f64) = (420.0, 660.0);
 /// Logical size of the window "Начать стрим", as in the mockup.
@@ -46,7 +58,7 @@ pub fn open_chat(app: &AppHandle) -> tauri::Result<()> {
         builder = builder.parent(&main)?;
     }
     let chat = builder
-        .title("Чат — OurCamp")
+        .title(title(CHAT).unwrap_or_default())
         .inner_size(CHAT_SIZE.0, CHAT_SIZE.1)
         .min_inner_size(340.0, 420.0)
         .decorations(false)
@@ -77,7 +89,7 @@ pub fn open_stream_start(app: &AppHandle) -> tauri::Result<()> {
         STREAM_START,
         WebviewUrl::App("stream-start.html".into()),
     )
-    .title("Начать стрим — OurCamp")
+    .title(title(STREAM_START).unwrap_or_default())
     .inner_size(STREAM_START_SIZE.0, STREAM_START_SIZE.1)
     .min_inner_size(420.0, 480.0)
     .decorations(false)
@@ -100,7 +112,7 @@ pub fn open_settings(app: &AppHandle) -> tauri::Result<()> {
         return window.set_focus();
     }
     let window = WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
-        .title("Настройки — OurCamp")
+        .title(title(SETTINGS).unwrap_or_default())
         .inner_size(SETTINGS_SIZE.0, SETTINGS_SIZE.1)
         .min_inner_size(560.0, 420.0)
         .decorations(false)
@@ -118,7 +130,10 @@ pub fn open_settings(app: &AppHandle) -> tauri::Result<()> {
 /// If the webview cannot be created.
 pub fn open_stream(app: &AppHandle, name: &str) -> tauri::Result<tauri::WebviewWindow> {
     let window = WebviewWindowBuilder::new(app, STREAM, WebviewUrl::App("stream.html".into()))
-        .title(format!("Стрим {name} — OurCamp"))
+        .title(oc_i18n::trf!(
+            "Стрим {name} — OurCamp",
+            "{name}’s stream — OurCamp"
+        ))
         .inner_size(960.0, 620.0)
         .min_inner_size(480.0, 340.0)
         .decorations(false)

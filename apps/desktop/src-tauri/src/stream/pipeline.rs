@@ -192,10 +192,14 @@ impl Desktop {
                 let (gone, stop) = (Arc::clone(&gone), Arc::clone(&stop));
                 move || capture_thread(kind, id, quality, sender, gone, &stop, &opened_tx)
             })
-            .map_err(|e| format!("Не удалось начать стрим: {e}"))?;
-        opened
-            .recv()
-            .unwrap_or_else(|_| Err("Захват остановился при запуске".to_owned()))?;
+            .map_err(start_failed)?;
+        opened.recv().unwrap_or_else(|_| {
+            Err(oc_i18n::tr!(
+                "Захват остановился при запуске",
+                "Capture stopped while starting"
+            )
+            .to_owned())
+        })?;
         Ok(Self {
             frames,
             gone,
@@ -260,7 +264,11 @@ fn capture_thread(
         Err(e) => eprintln!("[oc-stream] capture: {kind:?} directly: {e}; through the SDK"),
     }
     let Some(mut capturer) = capturer(kind) else {
-        let _ = opened.send(Err("Захват экрана на этом компьютере недоступен".to_owned()));
+        let _ = opened.send(Err(oc_i18n::tr!(
+            "Захват экрана на этом компьютере недоступен",
+            "Screen capture isn’t available on this computer"
+        )
+        .to_owned()));
         return;
     };
     let Some(source) = capturer
@@ -268,7 +276,11 @@ fn capture_thread(
         .into_iter()
         .find(|s| s.id() == id)
     else {
-        let _ = opened.send(Err("Этого экрана или окна больше нет".to_owned()));
+        let _ = opened.send(Err(oc_i18n::tr!(
+            "Этого экрана или окна больше нет",
+            "This screen or window is gone"
+        )
+        .to_owned()));
         return;
     };
     // The SDK's frames are as old as the call that asks for them: this pace is the source's.
@@ -442,7 +454,7 @@ async fn publish_layer(
     room.local_participant()
         .publish_track(LocalTrack::Video(track), stream_options(max_bitrate, fps))
         .await
-        .map_err(|e| format!("Не удалось начать стрим: {e}"))
+        .map_err(start_failed)
 }
 
 /// Who needs the light layer encoded: a viewer through the room (ADR-0065), or one with a
@@ -540,7 +552,10 @@ impl ScreenStream {
                 Ok(sound) => stream.sound = Some(sound),
                 Err(e) => {
                     eprintln!("[oc-stream] sound: {e}");
-                    stream.sound_problem = Some(format!("Стрим идёт без звука: {e}"));
+                    stream.sound_problem = Some(oc_i18n::trf!(
+                        "Стрим идёт без звука: {e}",
+                        "The stream goes on without sound: {e}"
+                    ));
                 }
             }
         }
@@ -601,7 +616,7 @@ impl ScreenStream {
                     );
                 }
             })
-            .map_err(|e| format!("Не удалось начать стрим: {e}"))?;
+            .map_err(start_failed)?;
         let halt = |thread: JoinHandle<()>, stop: &AtomicBool| {
             stop.store(true, Ordering::Relaxed);
             let _ = thread.join();
@@ -614,7 +629,7 @@ impl ScreenStream {
             }
             Err(_) => {
                 halt(thread, &stop);
-                return Err("Стрим остановился при запуске".to_owned());
+                return Err(stopped_while_starting());
             }
         };
         eprintln!("[oc-stream] encoder: {}", ready.encoder);
@@ -955,7 +970,11 @@ fn stream_thread(
             break frame;
         }
         if stop.load(Ordering::Relaxed) || started.elapsed() > FIRST_FRAME {
-            let _ = ready.send(Err("Этот экран или окно не отдаёт кадры".to_owned()));
+            let _ = ready.send(Err(oc_i18n::tr!(
+                "Этот экран или окно не отдаёт кадры",
+                "This screen or window gives no frames"
+            )
+            .to_owned()));
             return;
         }
         std::thread::sleep(tick);
@@ -1209,6 +1228,23 @@ fn pump(
             at.max(floor) + interval * 3 / 2
         };
     }
+}
+
+/// The stream's thread ended before it started, as a sentence for the UI.
+fn stopped_while_starting() -> String {
+    oc_i18n::tr!(
+        "Стрим остановился при запуске",
+        "The stream stopped while starting"
+    )
+    .to_owned()
+}
+
+/// A stream that could not start, as a sentence for the UI.
+fn start_failed(e: impl std::fmt::Display) -> String {
+    oc_i18n::trf!(
+        "Не удалось начать стрим: {e}",
+        "Couldn’t start the stream: {e}"
+    )
 }
 
 #[cfg(test)]

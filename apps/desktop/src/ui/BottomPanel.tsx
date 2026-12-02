@@ -4,6 +4,7 @@ import { openChatWindow, openStreamStartWindow, openSettingsWindow } from "../en
 import { Avatar } from "./Avatar.tsx";
 import { useCamps } from "./camps-context.tsx";
 import { Icon } from "@ourcamp/ui/Icon.tsx";
+import { tr } from "@ourcamp/ui/i18n.ts";
 import { useVoice, useVoiceController } from "./voice-context.tsx";
 
 /** Signal bars and the ping (ADR-0030); quality and channel are in the tooltip. */
@@ -13,7 +14,7 @@ function Connection({ view, channel }: { view: LinkView; channel: string }) {
       className="link-status"
       data-tone={view.tone}
       role="status"
-      title={`${view.quality} · канал «${channel}»`}
+      title={tr(`${view.quality} · канал «${channel}»`, `${view.quality} · channel “${channel}”`)}
       aria-label={`${view.quality}, ${view.text}`}
     >
       <svg className="link-status__bars" width="16" height="14" viewBox="0 0 16 14" aria-hidden="true">
@@ -41,19 +42,23 @@ export function BottomPanel() {
   const silenced = self?.silenced === true;
   const micOff = micMuted || silenced;
   // Why a stream cannot start now; a stream going can always stop.
-  const noStream = silenced ? "Модератор запретил вам говорить" : channelName === null ? "Сначала зайдите в канал" : null;
+  const noStream = silenced
+    ? tr("Модератор запретил вам говорить", "A moderator silenced you")
+    : channelName === null
+      ? tr("Сначала зайдите в канал", "Join a channel first")
+      : null;
 
   return (
-    <section className="panel" aria-label="Голос и управление">
+    <section className="panel" aria-label={tr("Голос и управление", "Voice and controls")}>
       {channelName !== null ? (
         <div className="panel__connection">
           <Connection view={linkView(link, !campOffline)} channel={channelName} />
-          <button type="button" className="square-button square-button--danger" aria-label="Выйти из голосового канала" onClick={() => void voice.leave()}>
+          <button type="button" className="square-button square-button--danger" aria-label={tr("Выйти из голосового канала", "Leave the voice channel")} onClick={() => void voice.leave()}>
             <Icon name="leave" size={16} />
           </button>
         </div>
       ) : (
-        <p className="panel__hint">Не в канале — выберите канал выше</p>
+        <p className="panel__hint">{tr("Не в канале — выберите канал выше", "Not in a channel — pick one above")}</p>
       )}
 
       <div className="panel__self">
@@ -61,7 +66,7 @@ export function BottomPanel() {
         <span className="panel__who">
           <span className="panel__name">{self?.name}</span>
           <span className="panel__status" data-warning={silenced || undefined}>
-            {silenced ? "Говорить запрещено" : channelName !== null ? "В канале" : "В сети"}
+            {silenced ? tr("Говорить запрещено", "Silenced") : channelName !== null ? tr("В канале", "In a channel") : tr("В сети", "Online")}
           </span>
         </span>
         <button
@@ -70,8 +75,14 @@ export function BottomPanel() {
           data-off={micOff || undefined}
           aria-pressed={micOff}
           aria-disabled={silenced || undefined}
-          aria-label={silenced ? "Микрофон: модератор запретил вам говорить" : micMuted ? "Включить микрофон" : "Выключить микрофон"}
-          title={silenced ? "Модератор запретил вам говорить" : undefined}
+          aria-label={
+            silenced
+              ? tr("Микрофон: модератор запретил вам говорить", "Microphone: a moderator silenced you")
+              : micMuted
+                ? tr("Включить микрофон", "Turn on the microphone")
+                : tr("Выключить микрофон", "Mute the microphone")
+          }
+          title={silenced ? tr("Модератор запретил вам говорить", "A moderator silenced you") : undefined}
           onClick={() => void voice.toggleMic()}
         >
           <Icon name="mic" off={micOff} />
@@ -81,12 +92,12 @@ export function BottomPanel() {
           className="square-button"
           data-off={deafened || undefined}
           aria-pressed={deafened}
-          aria-label={deafened ? "Включить звук" : "Выключить звук"}
+          aria-label={deafened ? tr("Включить звук", "Undeafen") : tr("Выключить звук", "Deafen")}
           onClick={() => void voice.toggleDeafen()}
         >
           <Icon name="headphones" off={deafened} />
         </button>
-        <button type="button" className="square-button" aria-label="Настройки" onClick={() => void openSettingsWindow()}>
+        <button type="button" className="square-button" aria-label={tr("Настройки", "Settings")} onClick={() => void openSettingsWindow()}>
           <Icon name="gear" />
         </button>
       </div>
@@ -96,11 +107,11 @@ export function BottomPanel() {
         <button
           type="button"
           className="wide-button"
-          aria-label={unread > 0 ? `Чат, ${unreadLabel(unread)}` : "Чат"}
+          aria-label={unread > 0 ? `${tr("Чат", "Chat")}, ${unreadLabel(unread)}` : tr("Чат", "Chat")}
           onClick={() => void openChatWindow()}
         >
           <Icon name="chat" size={18} />
-          Чат
+          {tr("Чат", "Chat")}
           {unread > 0 && (
             <span className="unread-badge" aria-hidden="true">
               {badgeText(unread)}
@@ -110,7 +121,7 @@ export function BottomPanel() {
         {streaming ? (
           <button type="button" className="wide-button wide-button--danger" onClick={() => void voice.stopStream()}>
             <Icon name="screen" size={18} />
-            Остановить
+            {tr("Остановить", "Stop")}
           </button>
         ) : (
           <button
@@ -123,7 +134,7 @@ export function BottomPanel() {
             }}
           >
             <Icon name="screen" size={18} />
-            Стрим
+            {tr("Стрим", "Stream")}
           </button>
         )}
       </div>

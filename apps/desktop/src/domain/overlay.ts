@@ -1,5 +1,6 @@
 // The overlay (ADR-0101): what its small window over games shows, worked out from what Rust
 // sends. The page (`ui/overlay/OverlayApp.tsx`) only draws it.
+import { tr } from "@ourcamp/ui/i18n.ts";
 import type { CampState } from "../engine/camp-api.ts";
 import type { LinkStatus, MemberLevel, ParticipantsUpdate } from "../engine/engine.ts";
 import { avatarColor } from "./roster.ts";
@@ -75,7 +76,7 @@ export function overlayPeople(
   const me = state?.members.find((m) => m.userId === participants.selfId);
   return [
     {
-      person: person(participants.selfId, me?.name ?? "Вы"),
+      person: person(participants.selfId, me?.name ?? tr("Вы", "You")),
       // A muted microphone may still hear you: the ring says what the others hear.
       speaking: !own.micMuted && speaking.has(participants.selfId),
       micMuted: own.micMuted,
@@ -98,7 +99,7 @@ export function fitRows<T>(rows: readonly T[], max = OVERLAY_ROWS): { readonly s
 
 /** "1080p · 60 fps", the stream's numbers in the overlay. */
 export function sendingText(sending: SendingNow | null): string {
-  if (!sending || sending.height === 0) return "Запуск…";
+  if (!sending || sending.height === 0) return tr("Запуск…", "Starting…");
   return `${sending.height}p · ${sending.fps} fps`;
 }
 
@@ -119,11 +120,16 @@ export function signalBars(link: LinkStatus | null): 0 | 1 | 2 | 3 {
 
 /** The bars' words, for a reader of the screen and the tooltip. */
 export function signalText(link: LinkStatus | null): string {
-  if (!link) return "Связь: ещё неизвестно";
-  if (link.reconnecting) return "Связь: переподключение";
-  const ping = link.rttMs === null ? "" : `, ${link.rttMs} мс`;
-  const words = { excellent: "отличная", good: "хорошая", poor: "слабая", lost: "потеряна" } as const;
-  return `Связь: ${words[link.quality]}${ping}`;
+  if (!link) return tr("Связь: ещё неизвестно", "Connection: not known yet");
+  if (link.reconnecting) return tr("Связь: переподключение", "Connection: reconnecting");
+  const ping = link.rttMs === null ? "" : `, ${link.rttMs} ${tr("мс", "ms")}`;
+  const words = {
+    excellent: tr("отличная", "excellent"),
+    good: tr("хорошая", "good"),
+    poor: tr("слабая", "weak"),
+    lost: tr("потеряна", "lost"),
+  } as const;
+  return `${tr("Связь", "Connection")}: ${words[link.quality]}${ping}`;
 }
 
 /** Your microphone's icon lights up while the others hear you: speaking, and not muted. */

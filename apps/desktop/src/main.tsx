@@ -1,6 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { suppressNativeContextMenu } from "@ourcamp/ui/context-menu.ts";
+import { LangRoot } from "@ourcamp/ui/LangRoot.tsx";
+import { startLanguage } from "@ourcamp/ui/language.ts";
 
 import "@fontsource/onest/400.css";
 import "@fontsource/onest/500.css";
@@ -27,6 +29,9 @@ import { App } from "./ui/App.tsx";
 import { AvatarSourceContext, type AvatarSource } from "./ui/avatar-url.ts";
 import { CampsProvider } from "./ui/camps-context.tsx";
 import { VoiceProvider } from "./ui/voice-context.tsx";
+
+// Before anything makes a text: the window starts in the user's language (ADR-0104).
+await startLanguage();
 
 const desktop = isTauri();
 const engine = desktop ? new TauriEngine() : new DemoEngine(DEMO_SELF_ID);
@@ -56,12 +61,14 @@ if (!root) throw new Error("#root element missing from index.html");
 suppressNativeContextMenu();
 createRoot(root).render(
   <StrictMode>
-    <CampsProvider controller={camps}>
-      <AvatarSourceContext.Provider value={avatarSource}>
-        <VoiceProvider controller={voice}>
-          <App />
-        </VoiceProvider>
-      </AvatarSourceContext.Provider>
-    </CampsProvider>
+    <LangRoot>
+      <CampsProvider controller={camps}>
+        <AvatarSourceContext.Provider value={avatarSource}>
+          <VoiceProvider controller={voice}>
+            <App />
+          </VoiceProvider>
+        </AvatarSourceContext.Provider>
+      </CampsProvider>
+    </LangRoot>
   </StrictMode>,
 );

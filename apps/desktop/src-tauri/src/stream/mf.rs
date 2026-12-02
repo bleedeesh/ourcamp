@@ -87,8 +87,13 @@ struct Runtime;
 impl Runtime {
     fn start() -> Result<Self, String> {
         if !media_foundation_available() {
-            return Err("в этой версии Windows нет Media Foundation —                         установите Media Feature Pack в «Дополнительных компонентах»"
-                .to_owned());
+            return Err(oc_i18n::tr!(
+                "в этой версии Windows нет Media Foundation — \
+                 установите Media Feature Pack в «Дополнительных компонентах»",
+                "this version of Windows has no Media Foundation — \
+                 install the Media Feature Pack in “Optional features”"
+            )
+            .to_owned());
         }
         // SAFETY: paired with `CoUninitialize` and `MFShutdown` in `drop`, on this thread:
         // the encoder holding this is not `Send`.
@@ -193,7 +198,7 @@ fn friendly_name(activate: &IMFActivate) -> String {
             .GetAllocatedString(&MFT_FRIENDLY_NAME_Attribute, &raw mut text, &raw mut length)
             .is_err()
         {
-            return "неизвестный".to_owned();
+            return oc_i18n::tr!("неизвестный", "unknown").to_owned();
         }
         let name = text.to_string().unwrap_or_default();
         CoTaskMemFree(Some(text.as_ptr().cast()));
@@ -214,7 +219,11 @@ impl H264Encoder {
         };
         let software =
             encoders(MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_ASYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER);
-        let mut last = "на этом компьютере нет кодировщика H.264".to_owned();
+        let mut last = oc_i18n::tr!(
+            "на этом компьютере нет кодировщика H.264",
+            "this computer has no H.264 encoder"
+        )
+        .to_owned();
         for activate in hardware.iter().chain(&software) {
             let name = friendly_name(activate);
             match Self::open(activate, settings) {
@@ -225,7 +234,10 @@ impl H264Encoder {
                 }
             }
         }
-        Err(format!("Не удалось запустить кодировщик видео — {last}"))
+        Err(oc_i18n::trf!(
+            "Не удалось запустить кодировщик видео — {last}",
+            "Couldn’t start the video encoder — {last}"
+        ))
     }
 
     fn open(activate: &IMFActivate, settings: EncoderSettings) -> windows::core::Result<Opened> {

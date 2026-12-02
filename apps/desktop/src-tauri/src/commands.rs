@@ -98,14 +98,23 @@ pub fn stream_qualities() -> Vec<crate::stream::QualityOption> {
 /// Opens the settings window (ADR-0057), or brings it forward. `async`, as all that make windows.
 #[tauri::command]
 pub async fn settings_window_open(app: tauri::AppHandle) -> Result<(), String> {
-    crate::windows::open_settings(&app).map_err(|e| format!("Не удалось открыть настройки: {e}"))
+    crate::windows::open_settings(&app).map_err(|e| {
+        oc_i18n::trf!(
+            "Не удалось открыть настройки: {e}",
+            "Couldn’t open the settings: {e}"
+        )
+    })
 }
 
 /// Opens the window "Начать стрим", or brings it forward. `async`, as all that make windows.
 #[tauri::command]
 pub async fn stream_start_window_open(app: tauri::AppHandle) -> Result<(), String> {
-    crate::windows::open_stream_start(&app)
-        .map_err(|e| format!("Не удалось открыть окно стрима: {e}"))
+    crate::windows::open_stream_start(&app).map_err(|e| {
+        oc_i18n::trf!(
+            "Не удалось открыть окно стрима: {e}",
+            "Couldn’t open the stream window: {e}"
+        )
+    })
 }
 
 /// Whether a stream can go with its sound on this system (ADR-0055).
@@ -510,7 +519,11 @@ pub async fn profile_set_avatar(
     picture: Option<String>,
 ) -> Result<(), String> {
     let picture = picture
-        .map(|p| oc_proto::decode_bytes(&p).ok_or_else(|| "Повреждённая картинка".to_owned()))
+        .map(|p| {
+            oc_proto::decode_bytes(&p).ok_or_else(|| {
+                oc_i18n::tr!("Повреждённая картинка", "The picture is damaged").to_owned()
+            })
+        })
         .transpose()?;
     camps(&state)?.set_avatar(picture).await?;
     let _ = app.emit(PROFILE_CHANGED_EVENT, ());
@@ -627,7 +640,8 @@ pub struct OutgoingPhotoDto {
 
 impl OutgoingPhotoDto {
     fn decode(self) -> Result<crate::camps::OutgoingPhoto, String> {
-        let bytes = oc_proto::decode_bytes(&self.bytes).ok_or("Повреждённое фото")?;
+        let bytes = oc_proto::decode_bytes(&self.bytes)
+            .ok_or(oc_i18n::tr!("Повреждённое фото", "The photo is damaged"))?;
         Ok(crate::camps::OutgoingPhoto {
             bytes,
             width: self.width,
@@ -684,7 +698,12 @@ pub fn chat_context(
 /// deadlocks on Windows (`WebView2`) — the whole app stops, tray and close button included.
 #[tauri::command]
 pub async fn chat_window_open(app: tauri::AppHandle) -> Result<(), String> {
-    crate::windows::open_chat(&app).map_err(|e| format!("Не удалось открыть окно чата: {e}"))
+    crate::windows::open_chat(&app).map_err(|e| {
+        oc_i18n::trf!(
+            "Не удалось открыть окно чата: {e}",
+            "Couldn’t open the chat window: {e}"
+        )
+    })
 }
 
 /// The camp's friends link, to copy.

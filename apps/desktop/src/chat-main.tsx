@@ -3,6 +3,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { suppressNativeContextMenu } from "@ourcamp/ui/context-menu.ts";
+import { LangRoot } from "@ourcamp/ui/LangRoot.tsx";
+import { startLanguage } from "@ourcamp/ui/language.ts";
 
 import "@fontsource/onest/400.css";
 import "@fontsource/onest/500.css";
@@ -23,6 +25,9 @@ import { ChatApp } from "./ui/chat/ChatApp.tsx";
 import { ChatProvider } from "./ui/chat/chat-context.tsx";
 import { makePhoto } from "./ui/chat/make-photo.ts";
 
+// Before anything makes a text: the window starts in the user's language (ADR-0104).
+await startLanguage();
+
 const api: CampApi = isTauri() ? new TauriCampApi() : new DemoCampApi();
 const chat = new ChatController(api, window.localStorage, (bytes) => makePhoto(new Blob([bytes as BlobPart])));
 void chat.start();
@@ -34,10 +39,12 @@ if (!root) throw new Error("#root element missing from chat.html");
 suppressNativeContextMenu();
 createRoot(root).render(
   <StrictMode>
-    <ChatProvider controller={chat}>
-      <AvatarSourceContext.Provider value={avatarSource}>
-        <ChatApp />
-      </AvatarSourceContext.Provider>
-    </ChatProvider>
+    <LangRoot>
+      <ChatProvider controller={chat}>
+        <AvatarSourceContext.Provider value={avatarSource}>
+          <ChatApp />
+        </AvatarSourceContext.Provider>
+      </ChatProvider>
+    </LangRoot>
   </StrictMode>,
 );

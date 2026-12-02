@@ -1,5 +1,7 @@
 // The window as data: mirrors `ServerStatus` of src-tauri/src/status.rs (ADR-0023, 0026).
 
+import { plural as words, tr } from "@ourcamp/ui/i18n.ts";
+
 import { NO_REACH, type Reach } from "./address.ts";
 
 /** A member's role (ADR-0026); the owner — whoever runs this window — is no member. */
@@ -52,8 +54,8 @@ export const UPLOAD_CHOICES = [10, 20, 50, 100, 200, 500, 1000] as const;
 /** The list of speeds; "unset" for not given. */
 export function uploadEntries(): { value: string; label: string }[] {
   return [
-    { value: "unset", label: "Не указано" },
-    ...UPLOAD_CHOICES.map((mbps) => ({ value: String(mbps), label: `${mbps} Мбит/с` })),
+    { value: "unset", label: tr("Не указано", "Not set") },
+    ...UPLOAD_CHOICES.map((mbps) => ({ value: String(mbps), label: tr(`${mbps} Мбит/с`, `${mbps} Mbit/s`) })),
   ];
 }
 
@@ -69,11 +71,20 @@ export function demoStreamLimit(uploadMbps: number | null): number {
 
 /** What the chosen speed allows, under the list (ADR-0091). */
 export function streamLimitText(load: Load): string {
-  const streams = `до ${load.streamLimit} ${plural(load.streamLimit, "стрима", "стримов", "стримов")} сразу`;
+  const n = load.streamLimit;
+  const word = words(n, ["стрима", "стримов", "стримов"], ["stream", "streams"]);
+  const streams = tr(`до ${n} ${word} сразу`, `up to ${n} ${word} at once`);
   if (load.uploadMbps === null) {
-    return `Сейчас ${streams}. Укажите скорость отдачи — предел станет по вашему интернету.`;
+    return tr(
+      `Сейчас ${streams}. Укажите скорость отдачи — предел станет по вашему интернету.`,
+      `Now ${streams}. Set your upload speed to fit the limit to your internet.`,
+    );
   }
-  return `${load.uploadMbps} Мбит/с: ${streams}, голосу оставлено 8 Мбит/с. Кто начнёт стрим сверх предела, увидит причину.`;
+  const mbps = load.uploadMbps;
+  return tr(
+    `${mbps} Мбит/с: ${streams}, голосу оставлено 8 Мбит/с. Кто начнёт стрим сверх предела, увидит причину.`,
+    `${mbps} Mbit/s: ${streams}, 8 Mbit/s kept for voice. Anyone who goes live past the limit is told why.`,
+  );
 }
 
 export interface ServerStatus {
@@ -116,32 +127,38 @@ export const STARTING: ServerStatus = {
 export function headline(status: ServerStatus): string {
   switch (status.phase.kind) {
     case "starting":
-      return "Сервер запускается…";
+      return tr("Сервер запускается…", "Server is starting…");
     case "failed":
-      return "Сервер не запустился";
+      return tr("Сервер не запустился", "Server failed to start");
     case "running":
-      return "Сервер работает";
+      return tr("Сервер работает", "Server is running");
   }
 }
 
 /** "3 в лагере · 1 у костра" — or a hint while nobody came yet. */
 export function crowd(members: readonly Member[]): string {
-  if (members.length === 0) return "Пока никого — отправьте друзьям ссылку";
+  if (members.length === 0) return tr("Пока никого — отправьте друзьям ссылку", "Nobody yet — send your friends the link");
   const seated = members.filter((m) => m.campfire !== null).length;
-  const people = `${members.length} ${plural(members.length, "человек", "человека", "человек")} на сервере`;
-  return seated === 0 ? people : `${people} · ${seated} в голосе`;
+  const n = members.length;
+  const word = words(n, ["человек", "человека", "человек"], ["person", "people"]);
+  const people = tr(`${n} ${word} на сервере`, `${n} ${word} on the server`);
+  return seated === 0 ? people : tr(`${people} · ${seated} в голосе`, `${people} · ${seated} in voice`);
 }
 
 /** Voice status for the footer. */
 export function voice(status: ServerStatus): string {
-  if (status.phase.kind !== "running") return "Голос: —";
-  return status.livekitPid === null ? "Голос: перезапускается…" : `Голос: работает (LiveKit, pid ${status.livekitPid})`;
+  if (status.phase.kind !== "running") return tr("Голос: —", "Voice: —");
+  const pid = status.livekitPid;
+  return pid === null
+    ? tr("Голос: перезапускается…", "Voice: restarting…")
+    : tr(`Голос: работает (LiveKit, pid ${pid})`, `Voice: running (LiveKit, pid ${pid})`);
 }
 
-/** "640 кбит/с", "1,2 Мбит/с". */
+/** "640 кбит/с", "1,2 Мбит/с" / "640 kbit/s", "1.2 Mbit/s". */
 export function rate(kbps: number): string {
-  if (kbps < 1000) return `${kbps} кбит/с`;
-  return `${(kbps / 1000).toFixed(1).replace(".", ",")} Мбит/с`;
+  if (kbps < 1000) return tr(`${kbps} кбит/с`, `${kbps} kbit/s`);
+  const mbps = (kbps / 1000).toFixed(1);
+  return tr(`${mbps.replace(".", ",")} Мбит/с`, `${mbps} Mbit/s`);
 }
 
 /** The load line under the headline (ADR-0090), or null when there is nothing to say. */
@@ -149,14 +166,14 @@ export function loadLine(load: Load | null): string | null {
   if (load === null) return null;
   const parts: string[] = [];
   if (load.sentKbps !== null) {
-    parts.push(`Отдаёт ${rate(load.sentKbps)}`);
-    if (load.receivedKbps !== null) parts.push(`принимает ${rate(load.receivedKbps)}`);
+    parts.push(tr(`Отдаёт ${rate(load.sentKbps)}`, `Sending ${rate(load.sentKbps)}`));
+    if (load.receivedKbps !== null) parts.push(tr(`принимает ${rate(load.receivedKbps)}`, `receiving ${rate(load.receivedKbps)}`));
   }
-  if (load.streams > 0) parts.push(`${load.streams} ${plural(load.streams, "стрим", "стрима", "стримов")}`);
+  if (load.streams > 0) parts.push(`${load.streams} ${words(load.streams, ["стрим", "стрима", "стримов"], ["stream", "streams"])}`);
   return parts.length === 0 ? null : parts.join(" · ");
 }
 
-/** Russian plural: 1 человек, 2 человека, 5 человек. */
+/** Russian plural: 1 человек, 2 человека, 5 человек. Russian only, whatever the language: bilingual texts use the i18n `plural`. */
 export function plural(n: number, one: string, few: string, many: string): string {
   const tens = n % 100;
   const units = n % 10;
@@ -176,14 +193,19 @@ export const MAX_CHANNEL_NAME = 32;
  */
 export function nameProblem(name: string, max: number): string | null {
   const length = [...name.trim()].length;
-  if (length === 0) return "Введите название";
-  if (length > max) return `Не длиннее ${max} символов`;
+  if (length === 0) return tr("Введите название", "Enter a name");
+  if (length > max) return tr(`Не длиннее ${max} символов`, `No longer than ${max} characters`);
   return null;
 }
 
-/** Roles as the window names them. */
-export const ROLE_LABEL: Record<Role, string> = {
-  admin: "Админ",
-  moderator: "Модератор",
-  member: "Участник",
-};
+/** A role as the window names it. */
+export function roleLabel(role: Role): string {
+  switch (role) {
+    case "admin":
+      return tr("Админ", "Admin");
+    case "moderator":
+      return tr("Модератор", "Moderator");
+    case "member":
+      return tr("Участник", "Member");
+  }
+}

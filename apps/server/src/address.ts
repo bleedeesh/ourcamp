@@ -1,6 +1,8 @@
 // «Адрес для друзей» (ADR-0037): mirrors `src-tauri/src/address.rs`; the words the
 // window says about each choice.
 
+import { tr } from "@ourcamp/ui/i18n.ts";
+
 export type AddressKind = "lan" | "public" | "radmin" | "hamachi" | "tailscale" | "router";
 
 export type AddressChoice =
@@ -33,30 +35,53 @@ export interface Reach {
 
 export const NO_REACH: Reach = { choice: { kind: "auto" }, options: [], note: null, ports: null };
 
-export const KIND_TITLE: Record<AddressKind, string> = {
-  lan: "Локальная сеть",
-  public: "Внешний адрес",
-  radmin: "Radmin VPN",
-  hamachi: "Hamachi",
-  tailscale: "Tailscale",
-  router: "Интернет через роутер",
-};
+/** An address kind's name in the list (`undefined` at run time for a kind this window does not know). */
+export function kindTitle(kind: AddressKind): string {
+  switch (kind) {
+    case "lan":
+      return tr("Локальная сеть", "Local network");
+    case "public":
+      return tr("Внешний адрес", "Public address");
+    case "radmin":
+      return "Radmin VPN";
+    case "hamachi":
+      return "Hamachi";
+    case "tailscale":
+      return "Tailscale";
+    case "router":
+      return tr("Интернет через роутер", "Internet via router");
+  }
+}
 
-const PORTS = "Порты 7780 и 7881 (TCP), 7780 и 7882 (UDP) должны быть открыты.";
+function ports(): string {
+  return tr(
+    "Порты 7780 и 7881 (TCP), 7780 и 7882 (UDP) должны быть открыты.",
+    "Ports 7780 and 7881 (TCP), 7780 and 7882 (UDP) must be open.",
+  );
+}
 
 /** What friends need for a kind of address. */
 function needs(kind: AddressKind): string {
   switch (kind) {
     case "lan":
-      return "Зайдут только те, кто в той же сети: один роутер или Wi-Fi.";
+      return tr(
+        "Зайдут только те, кто в той же сети: один роутер или Wi-Fi.",
+        "Only people on the same network can join: one router or Wi-Fi.",
+      );
     case "public":
-      return `Друзья заходят из интернета. ${PORTS}`;
+      return tr(`Друзья заходят из интернета. ${ports()}`, `Friends join over the internet. ${ports()}`);
     case "radmin":
     case "hamachi":
     case "tailscale":
-      return `Друзья должны быть в той же сети ${KIND_TITLE[kind]}. Порты открывать не нужно.`;
+      return tr(
+        `Друзья должны быть в той же сети ${kindTitle(kind)}. Порты открывать не нужно.`,
+        `Friends need to be in the same ${kindTitle(kind)} network. No ports to open.`,
+      );
     case "router":
-      return "Друзья заходят из интернета. Порты на роутере сервер откроет сам (UPnP) и закроет, когда остановится.";
+      return tr(
+        "Друзья заходят из интернета. Порты на роутере сервер откроет сам (UPnP) и закроет, когда остановится.",
+        "Friends join over the internet. The server opens the router’s ports itself (UPnP) and closes them when it stops.",
+      );
   }
 }
 
@@ -70,7 +95,10 @@ export function addressHint(reach: Reach): string | null {
       if (options.some((o) => o.kind === choice.which && o.grey)) return null;
       return needs(choice.which);
     case "custom":
-      return `Домен или IP, по которому вас видно из интернета: DDNS, статичный IP, хостинг. ${PORTS}`;
+      return tr(
+        `Домен или IP, по которому вас видно из интернета: DDNS, статичный IP, хостинг. ${ports()}`,
+        `A domain or IP you’re reachable at from the internet: DDNS, a static IP, hosting. ${ports()}`,
+      );
   }
 }
 
@@ -80,16 +108,31 @@ export function portsLine(ports: Ports | null): { text: string; warn: boolean } 
     case undefined:
       return null;
     case "opening":
-      return { text: "Открываем порты на роутере…", warn: false };
+      return { text: tr("Открываем порты на роутере…", "Opening ports on the router…"), warn: false };
     case "open":
       return ports.answers
-        ? { text: `Порты открыты на роутере, сервер отвечает по ${ports.externalIp}.`, warn: false }
+        ? {
+            text: tr(
+              `Порты открыты на роутере, сервер отвечает по ${ports.externalIp}.`,
+              `Ports are open on the router, the server answers at ${ports.externalIp}.`,
+            ),
+            warn: false,
+          }
         : {
-            text: "Порты открыты на роутере. Изнутри сети это не проверить — роутер не возвращает подключения к себе. Попросите друга зайти по ссылке.",
+            text: tr(
+              "Порты открыты на роутере. Изнутри сети это не проверить — роутер не возвращает подключения к себе. Попросите друга зайти по ссылке.",
+              "Ports are open on the router. This can’t be checked from inside the network — the router doesn’t loop connections back. Ask a friend to join by the link.",
+            ),
             warn: false,
           };
     case "failed":
-      return { text: `Не получилось открыть порты: ${ports.message}. Откройте 7780 и 7881 (TCP), 7780 и 7882 (UDP) в настройках роутера вручную.`, warn: true };
+      return {
+        text: tr(
+          `Не получилось открыть порты: ${ports.message}. Откройте 7780 и 7881 (TCP), 7780 и 7882 (UDP) в настройках роутера вручную.`,
+          `Couldn’t open the ports: ${ports.message}. Open 7780 and 7881 (TCP), 7780 and 7882 (UDP) in the router’s settings yourself.`,
+        ),
+        warn: true,
+      };
   }
 }
 
@@ -121,14 +164,15 @@ export interface AddressEntry {
 /** The list's entries: automatic, each detected network (and a kept one that is gone), custom. */
 export function addressEntries(reach: Reach): AddressEntry[] {
   const [main] = reach.options;
-  const entries: AddressEntry[] = [main ? { value: "auto", label: "Автоматически", detail: main.ip } : { value: "auto", label: "Автоматически" }];
+  const auto = tr("Автоматически", "Automatic");
+  const entries: AddressEntry[] = [main ? { value: "auto", label: auto, detail: main.ip } : { value: "auto", label: auto }];
   for (const o of reach.options) {
-    entries.push({ value: `detected:${o.kind}`, label: KIND_TITLE[o.kind], detail: o.grey ? `${o.ip} · серый` : o.ip });
+    entries.push({ value: `detected:${o.kind}`, label: kindTitle(o.kind), detail: o.grey ? tr(`${o.ip} · серый`, `${o.ip} · grey`) : o.ip });
   }
   const { choice } = reach;
   if (choice.kind === "detected" && !reach.options.some((o) => o.kind === choice.which)) {
-    entries.push({ value: choiceValue(choice), label: KIND_TITLE[choice.which] ?? choice.which, detail: "не найден" });
+    entries.push({ value: choiceValue(choice), label: kindTitle(choice.which) ?? choice.which, detail: tr("не найден", "not found") });
   }
-  entries.push({ value: "custom", label: "Свой адрес: домен или IP" });
+  entries.push({ value: "custom", label: tr("Свой адрес: домен или IP", "Custom address: domain or IP") });
   return entries;
 }

@@ -322,7 +322,10 @@ impl MicPipeline {
         control: Arc<MicControl>,
         alarm: Arc<Alarm>,
     ) -> Result<Self, String> {
-        let lease = TapLease::take(taps).ok_or("микрофон уже используется другим каналом")?;
+        let lease = TapLease::take(taps).ok_or(oc_i18n::tr!(
+            "микрофон уже используется другим каналом",
+            "the microphone is already used by another channel"
+        ))?;
         let shared = Shared {
             muted: Arc::new(AtomicBool::new(muted)),
             stop: Arc::new(AtomicBool::new(false)),
@@ -347,7 +350,12 @@ impl MicPipeline {
                     &ready_tx,
                 );
             })
-            .map_err(|e| format!("не удалось запустить поток микрофона: {e}"))?;
+            .map_err(|e| {
+                oc_i18n::trf!(
+                    "не удалось запустить поток микрофона: {e}",
+                    "couldn’t start the microphone thread: {e}"
+                )
+            })?;
         match ready_rx.recv() {
             Ok(Ok(started)) => Ok(Self {
                 source: started.source,
@@ -364,7 +372,11 @@ impl MicPipeline {
             // The thread ended without answering: it panicked (logged by `join`).
             Err(_) => {
                 join(thread);
-                Err("поток микрофона аварийно завершился".into())
+                Err(oc_i18n::tr!(
+                    "поток микрофона аварийно завершился",
+                    "the microphone thread crashed"
+                )
+                .into())
             }
         }
     }

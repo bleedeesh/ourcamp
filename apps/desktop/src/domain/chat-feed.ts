@@ -1,3 +1,4 @@
+import { lang, tr } from "@ourcamp/ui/i18n.ts";
 import type { ChatMessage } from "../engine/camp-api.ts";
 
 /**
@@ -55,15 +56,35 @@ const MONTHS = [
   "декабря",
 ];
 
-/** "Сегодня", "Вчера", "12 октября", "3 марта 2025" (another year). */
+const MONTHS_EN = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+/** "Сегодня", "Вчера", "12 октября", "3 марта 2025" (another year); "Today", "October 12", "March 3, 2025". */
 export function dayLabel(time: number, now: number): string {
   const day = new Date(time);
   const today = new Date(now);
-  if (dayKey(time) === dayKey(now)) return "Сегодня";
+  if (dayKey(time) === dayKey(now)) return tr("Сегодня", "Today");
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
-  if (dayKey(time) === dayKey(yesterday.getTime())) return "Вчера";
+  if (dayKey(time) === dayKey(yesterday.getTime())) return tr("Вчера", "Yesterday");
+  const sameYear = day.getFullYear() === today.getFullYear();
+  if (lang() === "en") {
+    const date = `${MONTHS_EN[day.getMonth()]} ${day.getDate()}`;
+    return sameYear ? date : `${date}, ${day.getFullYear()}`;
+  }
   const date = `${day.getDate()} ${MONTHS[day.getMonth()]}`;
-  return day.getFullYear() === today.getFullYear() ? date : `${date} ${day.getFullYear()}`;
+  return sameYear ? date : `${date} ${day.getFullYear()}`;
 }
 
 /** "21:07". */

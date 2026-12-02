@@ -7,6 +7,7 @@ import { photoType, sizeLabel } from "../../domain/photo.ts";
 import { useObjectUrl } from "../avatar-url.ts";
 import { useChat, useChatController } from "./chat-context.tsx";
 import { makePhoto } from "./make-photo.ts";
+import { tr } from "@ourcamp/ui/i18n.ts";
 
 /** The counter shows from here on: room left is worth knowing near the end. */
 const COUNT_FROM = MAX_MESSAGE_CHARS - 200;
@@ -76,7 +77,9 @@ export function Composer() {
     return (
       <div className="composer composer--locked" role="status">
         <Icon name={silenced ? "mic" : "link"} off={silenced} size={16} />
-        {silenced ? "Вам запрещено говорить и писать на этом сервере" : "Сервер недоступен — сообщения не отправить"}
+        {silenced
+          ? tr("Вам запрещено говорить и писать на этом сервере", "You’re silenced on this server: no talking or writing")
+          : tr("Сервер недоступен — сообщения не отправить", "The server is unreachable — messages can’t be sent")}
       </div>
     );
   }
@@ -91,7 +94,7 @@ export function Composer() {
       {photo && <Attachment bytes={photo.bytes} onRemove={() => chat.detach()} />}
       {link && <LinkAttachment link={link} onRemove={() => chat.dismissLink()} />}
       <div className="composer__bar">
-        <button type="button" className="composer__button" aria-label="Прикрепить фото" onClick={() => picker.current?.click()}>
+        <button type="button" className="composer__button" aria-label={tr("Прикрепить фото", "Attach a photo")} onClick={() => picker.current?.click()}>
           <Icon name="image" size={18} />
         </button>
         <input
@@ -105,14 +108,14 @@ export function Composer() {
           }}
         />
         <label htmlFor="chat-message" className="sr-only">
-          Сообщение
+          {tr("Сообщение", "Message")}
         </label>
         <textarea
           id="chat-message"
           ref={field}
           className="composer__field"
           rows={1}
-          placeholder={activeName ? `Написать в «${activeName}»` : "Сообщение"}
+          placeholder={activeName ? tr(`Написать в «${activeName}»`, `Message “${activeName}”`) : tr("Сообщение", "Message")}
           value={draft}
           onChange={(e) => chat.setDraft(e.target.value)}
           onKeyDown={key}
@@ -121,7 +124,7 @@ export function Composer() {
         <button
           type="button"
           className="composer__button composer__button--send"
-          aria-label="Отправить"
+          aria-label={tr("Отправить", "Send")}
           disabled={!canSend}
           aria-busy={sending || undefined}
           onClick={() => void chat.send()}
@@ -145,10 +148,10 @@ function LinkAttachment({ link, onRemove }: { link: OutgoingLink; onRemove: () =
     <div className="attachment">
       {url !== null && <img className="attachment__thumb" src={url} alt="" />}
       <span className="attachment__text">
-        <span className="attachment__title">{link.title === "" ? "Картинка по ссылке" : link.title}</span>
+        <span className="attachment__title">{link.title === "" ? tr("Картинка по ссылке", "Image from a link") : link.title}</span>
         <span className="attachment__label">{siteOf(link.url)}</span>
       </span>
-      <button type="button" className="attachment__remove" aria-label="Убрать предпросмотр" onClick={onRemove}>
+      <button type="button" className="attachment__remove" aria-label={tr("Убрать предпросмотр", "Remove preview")} onClick={onRemove}>
         <Icon name="close" size={14} />
       </button>
     </div>
@@ -163,9 +166,9 @@ function Attachment({ bytes, onRemove }: { bytes: Uint8Array; onRemove: () => vo
     <div className="attachment">
       {url !== null && <img className="attachment__thumb" src={url} alt="" />}
       <span className="attachment__label">
-        {photoType(bytes) === "image/gif" ? "GIF" : "Фото"} · {sizeLabel(bytes.length)}
+        {photoType(bytes) === "image/gif" ? "GIF" : tr("Фото", "Photo")} · {sizeLabel(bytes.length)}
       </span>
-      <button type="button" className="attachment__remove" aria-label="Убрать фото" onClick={onRemove}>
+      <button type="button" className="attachment__remove" aria-label={tr("Убрать фото", "Remove photo")} onClick={onRemove}>
         <Icon name="close" size={14} />
       </button>
     </div>

@@ -2,6 +2,7 @@ import { useEffect, useRef, type FormEvent } from "react";
 import { campfires, campShort } from "../domain/camps.ts";
 import { avatarColor } from "../domain/roster.ts";
 import { Icon } from "@ourcamp/ui/Icon.tsx";
+import { tr } from "@ourcamp/ui/i18n.ts";
 import { AvatarPicker } from "./AvatarPicker.tsx";
 import { useCamps, useCampsController } from "./camps-context.tsx";
 
@@ -37,16 +38,16 @@ export function JoinPanel() {
   return (
     <form className="join" onSubmit={submit} aria-labelledby="join-title">
       <div className="join__head">
-        <button type="button" className="icon-button" aria-label="Назад" onClick={() => camps.cancelJoin()}>
+        <button type="button" className="icon-button" aria-label={tr("Назад", "Back")} onClick={() => camps.cancelJoin()}>
           <Icon name="back" />
         </button>
         <h2 id="join-title" className="join__title">
-          Войти по ссылке
+          {tr("Войти по ссылке", "Join by link")}
         </h2>
       </div>
 
       <label className="field__label" htmlFor="join-link">
-        Ссылка или код приглашения
+        {tr("Ссылка или код приглашения", "Invite link or code")}
       </label>
       <div className="field">
         <input
@@ -61,13 +62,13 @@ export function JoinPanel() {
           aria-describedby="join-status"
           aria-invalid={check.state === "error" || undefined}
         />
-        <button type="button" className="field__action" aria-label="Вставить ссылку из буфера" onClick={() => void paste()}>
+        <button type="button" className="field__action" aria-label={tr("Вставить ссылку из буфера", "Paste the link from the clipboard")} onClick={() => void paste()}>
           <Icon name="paste" size={18} />
         </button>
       </div>
 
       <div id="join-status" className="join__status" aria-live="polite">
-        {check.state === "checking" && <p className="join__hint">Проверяем сервер…</p>}
+        {check.state === "checking" && <p className="join__hint">{tr("Проверяем сервер…", "Checking the server…")}</p>}
         {check.state === "error" && <p className="join__error">{check.message}</p>}
         {check.state === "ok" && (
           <div className="camp-card">
@@ -80,13 +81,21 @@ export function JoinPanel() {
               {/* Admin keys are retired (ADR-0026): roles come from the server window. */}
               {check.preview.kind === "open" &&
                 (check.preview.usable ? (
-                  <span className="camp-card__sub">Открытый сервер — приглашение не нужно</span>
+                  <span className="camp-card__sub">{tr("Открытый сервер — приглашение не нужно", "Open server — no invite needed")}</span>
                 ) : (
-                  <span className="join__error">Сервер пускает только по приглашению — попросите ссылку-приглашение</span>
+                  <span className="join__error">
+                    {tr(
+                      "Сервер пускает только по приглашению — попросите ссылку-приглашение",
+                      "This server is invite-only — ask for an invite link",
+                    )}
+                  </span>
                 ))}
               {check.preview.kind === "claim" && (
                 <span className="join__error">
-                  Ключ админа больше не действует — попросите ссылку для друзей, роль выдаст владелец сервера
+                  {tr(
+                    "Ключ админа больше не действует — попросите ссылку для друзей, роль выдаст владелец сервера",
+                    "Admin keys no longer work — ask for the link for friends, the server owner will give you a role",
+                  )}
                 </span>
               )}
             </span>
@@ -97,7 +106,7 @@ export function JoinPanel() {
       <AvatarPicker name={name} avatar={avatar} onChange={(picture) => camps.setAvatar(picture)} />
 
       <label className="field__label" htmlFor="join-name">
-        Как вас называть
+        {tr("Как вас называть", "What should we call you")}
       </label>
       <div className="field">
         <input
@@ -105,7 +114,7 @@ export function JoinPanel() {
           className="field__input"
           value={name}
           onChange={(e) => camps.setName(e.target.value)}
-          placeholder="Имя на сервере"
+          placeholder={tr("Имя на сервере", "Your name on the server")}
           maxLength={32}
           autoComplete="nickname"
         />
@@ -118,9 +127,14 @@ export function JoinPanel() {
       )}
 
       <button type="submit" className="primary-button" aria-disabled={!canJoin || undefined} disabled={!canJoin}>
-        {joining ? "Входим…" : "Войти на сервер"}
+        {joining ? tr("Входим…", "Joining…") : tr("Войти на сервер", "Join the server")}
       </button>
-      <p className="join__hint">Ссылку присылает тот, у кого запущен сервер. Вставьте её целиком.</p>
+      <p className="join__hint">
+        {tr(
+          "Ссылку присылает тот, у кого запущен сервер. Вставьте её целиком.",
+          "The link comes from whoever runs the server. Paste all of it.",
+        )}
+      </p>
     </form>
   );
 }

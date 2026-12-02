@@ -174,13 +174,30 @@ impl From<io::Error> for UpdateError {
 /// For the people: the windows show it as it is.
 impl fmt::Display for UpdateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Web(e) => write!(f, "Не удалось связаться с GitHub: {e}"),
-            Self::Manifest(e) => write!(f, "Список обновлений не читается: {e}"),
-            Self::Signature => f.write_str("Подпись обновления не сходится, оно не установлено"),
-            Self::Mismatch => f.write_str("Скачанный файл не совпал с подписанным, он удалён"),
-            Self::Io(e) => write!(f, "Не удалось сохранить обновление: {e}"),
-        }
+        f.write_str(&match self {
+            Self::Web(e) => oc_i18n::trf!(
+                "Не удалось связаться с GitHub: {e}",
+                "Couldn’t reach GitHub: {e}"
+            ),
+            Self::Manifest(e) => oc_i18n::trf!(
+                "Список обновлений не читается: {e}",
+                "The list of updates can’t be read: {e}"
+            ),
+            Self::Signature => oc_i18n::tr!(
+                "Подпись обновления не сходится, оно не установлено",
+                "The update’s signature doesn’t match, it wasn’t installed"
+            )
+            .to_owned(),
+            Self::Mismatch => oc_i18n::tr!(
+                "Скачанный файл не совпал с подписанным, он удалён",
+                "The downloaded file didn’t match the signed one, it was deleted"
+            )
+            .to_owned(),
+            Self::Io(e) => oc_i18n::trf!(
+                "Не удалось сохранить обновление: {e}",
+                "Couldn’t save the update: {e}"
+            ),
+        })
     }
 }
 
@@ -226,23 +243,32 @@ impl Updater {
         .await
         .map_err(|_| WebError::Unreachable(io::ErrorKind::TimedOut.into()))??;
         if body.len() > MAX_MANIFEST_BYTES {
-            return Err(UpdateError::Manifest("слишком большой".into()));
+            return Err(UpdateError::Manifest(
+                oc_i18n::tr!("слишком большой", "too large").into(),
+            ));
         }
         let manifest: Manifest =
             serde_json::from_slice(&body).map_err(|e| UpdateError::Manifest(e.to_string()))?;
-        let version = Version::parse(&manifest.version)
-            .ok_or_else(|| UpdateError::Manifest(format!("версия «{}»", manifest.version)))?;
+        let version = Version::parse(&manifest.version).ok_or_else(|| {
+            UpdateError::Manifest(oc_i18n::trf!(
+                "версия «{}»",
+                "version “{}”",
+                manifest.version
+            ))
+        })?;
         if version <= current {
             return Ok(None);
         }
-        let package = manifest
-            .apps
-            .get(app.key())
-            .ok_or_else(|| UpdateError::Manifest(format!("нет «{}»", app.key())))?;
+        let package = manifest.apps.get(app.key()).ok_or_else(|| {
+            UpdateError::Manifest(oc_i18n::trf!("нет «{}»", "no “{}”", app.key()))
+        })?;
         self.verify(app, version, package)?;
-        let url = parse(&package.url).map_err(|_| UpdateError::Manifest("адрес".into()))?;
+        let url = parse(&package.url)
+            .map_err(|_| UpdateError::Manifest(oc_i18n::tr!("адрес", "address").into()))?;
         if self.https_only && url.scheme() != "https" {
-            return Err(UpdateError::Manifest("адрес не https".into()));
+            return Err(UpdateError::Manifest(
+                oc_i18n::tr!("адрес не https", "address isn’t https").into(),
+            ));
         }
         Ok(Some(Update {
             app,
@@ -261,7 +287,9 @@ impl Updater {
                 .bytes()
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
         if !sha_ok || package.size == 0 || package.size > MAX_INSTALLER_BYTES {
-            return Err(UpdateError::Manifest("размер или хеш".into()));
+            return Err(UpdateError::Manifest(
+                oc_i18n::tr!("размер или хеш", "size or hash").into(),
+            ));
         }
         let signature = from_hex(&package.signature).ok_or(UpdateError::Signature)?;
         let message = signed_message(app, version, package.size, &package.sha256);

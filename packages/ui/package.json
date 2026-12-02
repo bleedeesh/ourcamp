@@ -22,7 +22,10 @@
     "./select.ts": "./src/select.ts",
     "./update.ts": "./src/update.ts",
     "./UpdateBar.tsx": "./src/UpdateBar.tsx",
-    "./version.ts": "./src/version.ts"
+    "./version.ts": "./src/version.ts",
+    "./i18n.ts": "./src/i18n.ts",
+    "./language.ts": "./src/language.ts",
+    "./LangRoot.tsx": "./src/LangRoot.tsx"
   },
   "peerDependencies": {
     "react": "^19.2.0",

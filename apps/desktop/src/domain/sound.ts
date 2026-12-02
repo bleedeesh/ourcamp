@@ -1,6 +1,7 @@
 // The choices of a sound device and of how the microphone turns on, in the settings window
 // (ADR-0066, ADR-0069).
 
+import { tr } from "@ourcamp/ui/i18n.ts";
 import type { TalkKey } from "../engine/sound-api.ts";
 
 /** The range of the threshold, dBFS; `MIN_THRESHOLD_DB` and `MAX_THRESHOLD_DB` in `oc-audio`. */
@@ -14,7 +15,6 @@ export function meterPercent(db: number): number {
 }
 
 const KEY_NAMES: Readonly<Record<string, string>> = {
-  Space: "Пробел",
   Tab: "Tab",
   CapsLock: "Caps Lock",
   Enter: "Enter",
@@ -46,21 +46,23 @@ const KEY_NAMES: Readonly<Record<string, string>> = {
 export function talkKeyFromPress(code: string, keyCode: number): TalkKey | null {
   if (keyCode === 0 || code === "MetaLeft" || code === "MetaRight") return null;
   const label =
-    KEY_NAMES[code] ?? /^(?:Key|Digit)(.)$/.exec(code)?.[1] ?? code.replace(/^Numpad/, "Num ").replace(/^Arrow/, "Стрелка ");
+    (code === "Space" ? tr("Пробел", "Space") : KEY_NAMES[code]) ??
+    /^(?:Key|Digit)(.)$/.exec(code)?.[1] ??
+    code.replace(/^Numpad/, "Num ").replace(/^Arrow/, tr("Стрелка ", "Arrow "));
   return { code: keyCode, label };
 }
 
 /** The talk key for a mouse button; of them, only the side ones are free for this. */
 export function talkKeyFromMouse(button: number): TalkKey | null {
   // `button` counts from 0; these are the virtual-key codes VK_XBUTTON1 and VK_XBUTTON2.
-  if (button === 3) return { code: 0x05, label: "Кнопка мыши 4" };
-  if (button === 4) return { code: 0x06, label: "Кнопка мыши 5" };
+  if (button === 3) return { code: 0x05, label: tr("Кнопка мыши 4", "Mouse button 4") };
+  if (button === 4) return { code: 0x06, label: tr("Кнопка мыши 5", "Mouse button 5") };
   return null;
 }
 
 /** The threshold as the label says it. */
 export function thresholdLabel(db: number): string {
-  return `${String(Math.round(db)).replace("-", "−")} дБ`;
+  return `${String(Math.round(db)).replace("-", "−")} ${tr("дБ", "dB")}`;
 }
 
 /** A device choice as the list has it: the name, or this for "as in the system". */
@@ -84,12 +86,12 @@ export function deviceOptions(
 ): readonly DeviceOption[] {
   const options: DeviceOption[] = [
     systemDevice === null
-      ? { value: AS_IN_SYSTEM, label: "Как в системе", detail: "нет устройства" }
-      : { value: AS_IN_SYSTEM, label: `Как в системе: ${systemDevice}` },
+      ? { value: AS_IN_SYSTEM, label: tr("Как в системе", "System default"), detail: tr("нет устройства", "no device") }
+      : { value: AS_IN_SYSTEM, label: `${tr("Как в системе", "System default")}: ${systemDevice}` },
     ...devices.map((name) => ({ value: name, label: name })),
   ];
   if (chosen !== null && !devices.includes(chosen)) {
-    options.push({ value: chosen, label: chosen, detail: "не подключено" });
+    options.push({ value: chosen, label: chosen, detail: tr("не подключено", "not connected") });
   }
   return options;
 }

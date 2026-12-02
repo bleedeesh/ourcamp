@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { DROP_ATTRIBUTE, dropTarget } from "@ourcamp/ui/drag.ts";
 import { Icon } from "@ourcamp/ui/Icon.tsx";
+import { tr } from "@ourcamp/ui/i18n.ts";
 import type { Drag, Draggable } from "@ourcamp/ui/useDragMove.tsx";
 
 import type { ServerApi } from "../api.ts";
@@ -63,10 +64,10 @@ function NameEditor({
         onKeyDown={onKey}
       />
       <button type="submit" className="small-button small-button--accent" disabled={problem !== null}>
-        Сохранить
+        {tr("Сохранить", "Save")}
       </button>
       <button type="button" className="small-button" onClick={onDone}>
-        Отмена
+        {tr("Отмена", "Cancel")}
       </button>
       {(error ?? (value.trim() !== initial.trim() ? problem : null)) && (
         <span className="name-edit__error">{error ?? problem}</span>
@@ -83,7 +84,7 @@ export function CampName({ name, api }: { name: string; api: ServerApi }) {
       <NameEditor
         initial={name}
         max={MAX_CAMP_NAME}
-        label="Название сервера"
+        label={tr("Название сервера", "Server name")}
         onSave={(n) => api.renameCamp(n)}
         onDone={() => setEditing(false)}
       />
@@ -92,7 +93,7 @@ export function CampName({ name, api }: { name: string; api: ServerApi }) {
   return (
     <span className="camp-name">
       <h1 className="status__title">{name || "OurCamp Server"}</h1>
-      <button type="button" className="icon-button" aria-label="Переименовать сервер" onClick={() => setEditing(true)}>
+      <button type="button" className="icon-button" aria-label={tr("Переименовать сервер", "Rename server")} onClick={() => setEditing(true)}>
         <Icon name="pencil" size={14} />
       </button>
     </span>
@@ -129,12 +130,12 @@ function Seated({
       <MemberAvatar member={member} size={22} api={api} />
       <span className="seated__name">{member.name}</span>
       {member.silenced ? (
-        <span className="member__silenced" title="Говорить запрещено">
+        <span className="member__silenced" title={tr("Говорить запрещено", "Silenced")}>
           <Icon name="mic" off size={12} />
         </span>
       ) : (
         member.micMuted && (
-          <span className="member__muted" title="Микрофон выключен">
+          <span className="member__muted" title={tr("Микрофон выключен", "Mic muted")}>
             <Icon name="mic" off size={14} />
           </span>
         )
@@ -162,7 +163,7 @@ function ChannelRow({
       <NameEditor
         initial={channel.name}
         max={MAX_CHANNEL_NAME}
-        label={`Название канала ${channel.name}`}
+        label={tr(`Название канала ${channel.name}`, `Name of channel ${channel.name}`)}
         onSave={(n) => api.renameChannel(channel.id, n)}
         onDone={() => setMode("view")}
       />
@@ -171,12 +172,12 @@ function ChannelRow({
     row = (
       <>
         <span className="channel__question">
-          Удалить «{channel.name}»?
-          {voice && seated.length > 0 && " Кто в нём сидит, выйдет из голоса."}
+          {tr(`Удалить «${channel.name}»?`, `Delete “${channel.name}”?`)}
+          {voice && seated.length > 0 && tr(" Кто в нём сидит, выйдет из голоса.", " Everyone in it leaves voice.")}
         </span>
         <span className="channel__actions">
           <button type="button" className="small-button small-button--danger" onClick={() => void run(() => api.deleteChannel(channel.id))}>
-            Удалить
+            {tr("Удалить", "Delete")}
           </button>
           <button
             type="button"
@@ -186,7 +187,7 @@ function ChannelRow({
               setMode("view");
             }}
           >
-            Отмена
+            {tr("Отмена", "Cancel")}
           </button>
         </span>
         {error && <span className="name-edit__error">{error}</span>}
@@ -199,10 +200,10 @@ function ChannelRow({
           <ChannelIcon channel={channel} />
         </span>
         <span className="channel__name">{channel.name}</span>
-        {channel.afk && <span className="channel__tag">системный</span>}
+        {channel.afk && <span className="channel__tag">{tr("системный", "system")}</span>}
         {seated.length > 0 && <span className="channel__count">{seated.length}</span>}
         <span className="channel__tools">
-          <button type="button" className="icon-button" aria-label={`Переименовать ${channel.name}`} onClick={() => setMode("rename")}>
+          <button type="button" className="icon-button" aria-label={tr(`Переименовать ${channel.name}`, `Rename ${channel.name}`)} onClick={() => setMode("rename")}>
             <Icon name="pencil" size={14} />
           </button>
           {voice && !channel.afk && (
@@ -212,15 +213,19 @@ function ChannelRow({
               className="icon-button"
               aria-pressed={channel.closed}
               data-closed={channel.closed || undefined}
-              aria-label={channel.closed ? `Открыть ${channel.name}` : `Закрыть ${channel.name}`}
-              title={channel.closed ? "Закрытый: сами входят модераторы и админы. Открыть" : "Закрыть: сами смогут входить только модераторы и админы"}
+              aria-label={channel.closed ? tr(`Открыть ${channel.name}`, `Unlock ${channel.name}`) : tr(`Закрыть ${channel.name}`, `Lock ${channel.name}`)}
+              title={
+                channel.closed
+                  ? tr("Закрытый: сами входят модераторы и админы. Открыть", "Locked: only moderators and admins join on their own. Unlock")
+                  : tr("Закрыть: сами смогут входить только модераторы и админы", "Lock: only moderators and admins will join on their own")
+              }
               onClick={() => void run(() => api.setChannelClosed(channel.id, !channel.closed))}
             >
               <Icon name="lock" size={14} />
             </button>
           )}
           {!channel.afk && (
-            <button type="button" className="icon-button icon-button--danger" aria-label={`Удалить ${channel.name}`} onClick={() => setMode("delete")}>
+            <button type="button" className="icon-button icon-button--danger" aria-label={tr(`Удалить ${channel.name}`, `Delete ${channel.name}`)} onClick={() => setMode("delete")}>
               <Icon name="trash" size={14} />
             </button>
           )}
@@ -233,13 +238,13 @@ function ChannelRow({
     <li
       className={mode === "delete" ? "channel channel--confirm" : "channel"}
       role={mode === "delete" ? "alertdialog" : undefined}
-      aria-label={mode === "delete" ? `Удалить ${channel.name}` : undefined}
+      aria-label={mode === "delete" ? tr(`Удалить ${channel.name}`, `Delete ${channel.name}`) : undefined}
       {...(voice ? { [DROP_ATTRIBUTE]: channel.id } : {})}
       data-drop-target={dropHere || undefined}
     >
       <div className="channel__row">{row}</div>
       {seated.length > 0 && (
-        <ul className="seated" aria-label={`В канале ${channel.name}`}>
+        <ul className="seated" aria-label={tr(`В канале ${channel.name}`, `In channel ${channel.name}`)}>
           {seated.map((m) => (
             <Seated key={m.userId} member={m} channelId={channel.id} api={api} drag={drag} grab={grab} openMenu={openMenu} />
           ))}
@@ -263,22 +268,22 @@ function NewChannel({ api }: { api: ServerApi }) {
     <form className="new-channel" onSubmit={(e) => void add(e)}>
       <input
         className="name-edit__input"
-        placeholder="Новый канал"
-        aria-label="Название нового канала"
+        placeholder={tr("Новый канал", "New channel")}
+        aria-label={tr("Название нового канала", "New channel name")}
         value={name}
         maxLength={MAX_CHANNEL_NAME * 2}
         onChange={(e) => setName(e.target.value)}
       />
-      <span className="segmented" role="radiogroup" aria-label="Тип канала">
+      <span className="segmented" role="radiogroup" aria-label={tr("Тип канала", "Channel type")}>
         <button type="button" role="radio" aria-checked={kind === "voice"} onClick={() => setKind("voice")}>
-          Голосовой
+          {tr("Голосовой", "Voice")}
         </button>
         <button type="button" role="radio" aria-checked={kind === "text"} onClick={() => setKind("text")}>
-          Чат
+          {tr("Чат", "Chat")}
         </button>
       </span>
       <button type="submit" className="small-button small-button--accent" disabled={problem !== null}>
-        Добавить
+        {tr("Добавить", "Add")}
       </button>
       {(error ?? (name.trim() !== "" ? problem : null)) && <span className="name-edit__error">{error ?? problem}</span>}
     </form>
@@ -309,15 +314,20 @@ export function Channels({
   const anyoneSeated = members.some((m) => m.campfireId !== null);
   return (
     <section className="card">
-      <h2 className="card__title">Каналы</h2>
+      <h2 className="card__title">{tr("Каналы", "Channels")}</h2>
       <ul className="list">
         {channels.map((c) => (
           <ChannelRow key={c.id} channel={c} seated={seatedIn(c.id)} api={api} drag={drag} grab={grab} openMenu={openMenu} />
         ))}
       </ul>
-      {anyoneSeated && <p className="card__hint">Перетащите участника в другой канал — он перейдёт туда.</p>}
+      {anyoneSeated && <p className="card__hint">{tr("Перетащите участника в другой канал — он перейдёт туда.", "Drag a member onto another channel to move them there.")}</p>}
       <NewChannel api={api} />
-      <p className="card__hint">Чаты — вкладки в окне чата у участников; сообщения удаляются вместе с чатом.</p>
+      <p className="card__hint">
+        {tr(
+          "Чаты — вкладки в окне чата у участников; сообщения удаляются вместе с чатом.",
+          "Chats are tabs in members’ chat window; deleting a chat deletes its messages.",
+        )}
+      </p>
     </section>
   );
 }

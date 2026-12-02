@@ -3856,6 +3856,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-i18n"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "oc-invite"
 version = "0.1.0"
 
@@ -3893,6 +3902,7 @@ dependencies = [
  "livekit-net",
  "livekit-token",
  "oc-camp-client",
+ "oc-i18n",
  "oc-invite",
  "oc-proto",
  "oc-tls",
@@ -3923,6 +3933,7 @@ dependencies = [
 name = "oc-update"
 version = "0.1.0"
 dependencies = [
+ "oc-i18n",
  "oc-tls",
  "oc-web",
  "ring",
@@ -4038,6 +4049,7 @@ dependencies = [
  "ndarray",
  "oc-audio",
  "oc-camp-client",
+ "oc-i18n",
  "oc-invite",
  "oc-link-preview",
  "oc-proto",
@@ -4059,6 +4071,7 @@ dependencies = [
 name = "ourcamp-server-app"
 version = "0.1.4"
 dependencies = [
+ "oc-i18n",
  "oc-invite",
  "oc-proto",
  "oc-server",

@@ -39,11 +39,18 @@ pub enum OutputError {
 impl fmt::Display for OutputError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NoDevice => f.write_str("не найдено устройство вывода звука"),
-            Self::UnsupportedFormat => {
-                f.write_str("устройство вывода не поддерживает 32-bit float")
-            }
-            Self::Backend(msg) => write!(f, "ошибка аудиодрайвера: {msg}"),
+            Self::NoDevice => f.write_str(oc_i18n::tr!(
+                "не найдено устройство вывода звука",
+                "no sound output device found"
+            )),
+            Self::UnsupportedFormat => f.write_str(oc_i18n::tr!(
+                "устройство вывода не поддерживает 32-bit float",
+                "the output device doesn’t support 32-bit float"
+            )),
+            Self::Backend(msg) => f.write_str(&oc_i18n::trf!(
+                "ошибка аудиодрайвера: {msg}",
+                "audio driver error: {msg}"
+            )),
         }
     }
 }
@@ -162,9 +169,15 @@ where
             .map_err(backend)?
     };
 
-    let (mixer, tap, sample_rate, device_name) = ready_rx
-        .recv()
-        .map_err(|_| OutputError::Backend("поток вывода звука завершился".into()))??;
+    let (mixer, tap, sample_rate, device_name) = ready_rx.recv().map_err(|_| {
+        OutputError::Backend(
+            oc_i18n::tr!(
+                "поток вывода звука завершился",
+                "the sound output thread ended"
+            )
+            .into(),
+        )
+    })??;
 
     Ok(Opened {
         mixer,
