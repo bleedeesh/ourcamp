@@ -4,6 +4,7 @@ import type { Channel, UserId } from "../domain/types.ts";
 import { DEFAULT_VOLUME } from "../domain/volume.ts";
 import { DROP_ATTRIBUTE, dropTarget } from "@ourcamp/ui/drag.ts";
 import { Icon } from "@ourcamp/ui/Icon.tsx";
+import { tr } from "@ourcamp/ui/i18n.ts";
 import { DragGhost, useDragMove, type Drag, type Draggable } from "@ourcamp/ui/useDragMove.tsx";
 import { Avatar } from "./Avatar.tsx";
 import { ChannelMenu, NewChannel, type ChannelMenuAt } from "./ChannelEdit.tsx";
@@ -24,7 +25,7 @@ export function ChannelTree() {
   const mayEdit = useVoice((s) => editsChannels(selfRole(s.camp, s.selfId)));
   const [menu, setMenu] = useState<ChannelMenuAt | null>(null);
   return (
-    <nav className="tree" aria-label="Голосовые каналы">
+    <nav className="tree" aria-label={tr("Голосовые каналы", "Voice channels")}>
       {channels.map((channel) => (
         <ChannelNode key={channel.id} channel={channel} drag={drag} grab={grab} onMenu={mayEdit ? setMenu : undefined} />
       ))}
@@ -61,9 +62,12 @@ function ChannelNode({
         aria-disabled={enters ? undefined : "true"}
         title={
           channel.afk
-            ? "Отошёл: микрофон и звук выключаются, пока вы здесь"
+            ? tr("Отошёл: микрофон и звук выключаются, пока вы здесь", "AFK: your mic and sound are off while you’re here")
             : channel.closed
-              ? "Закрытый канал: сами входят модераторы и админы, остальных переносят они"
+              ? tr(
+                  "Закрытый канал: сами входят модераторы и админы, остальных переносят они",
+                  "Locked channel: moderators and admins join on their own, they move everyone else in",
+                )
               : undefined
         }
         onClick={() => void camps.enter(channel.id)}
@@ -82,7 +86,7 @@ function ChannelNode({
           <Icon name="mic" size={20} className={lit ? "channel__voice channel__voice--lit" : "channel__voice"} />
         )}
         <span className="channel__name">{channel.name}</span>
-        {channel.closed && <Icon name="lock" size={14} label="Закрытый канал" className="channel__lock" />}
+        {channel.closed && <Icon name="lock" size={14} label={tr("Закрытый канал", "Locked channel")} className="channel__lock" />}
       </button>
       {lit && (
         <ul className="channel__members">
@@ -142,18 +146,22 @@ function MemberRow({ userId, channelId, drag, grab }: { userId: UserId; channelI
         }}
         onContextMenu={openMenu}
         aria-haspopup={isSelf ? undefined : "dialog"}
-        aria-label={isSelf ? `${member.name} (вы)` : `${member.name}, громкость ${localMuted ? "заглушен" : `${volume}%`}`}
+        aria-label={
+          isSelf
+            ? `${member.name} (${tr("вы", "you")})`
+            : `${member.name}, ${tr("громкость", "volume")} ${localMuted ? tr("заглушен", "muted") : `${volume}%`}`
+        }
       >
         <Avatar member={member} size={24} speaking={speaking && !micMuted && !deafened && !member.silenced} />
         <span className="member__name" data-speaking={speaking || undefined}>
           {member.name}
         </span>
-        {member.role === "admin" && <Icon name="crown" size={14} label="Админ сервера" className="member__admin" />}
+        {member.role === "admin" && <Icon name="crown" size={14} label={tr("Админ сервера", "Server admin")} className="member__admin" />}
         {member.role === "moderator" && (
-          <Icon name="shield" size={14} label="Модератор сервера" className="member__moderator" />
+          <Icon name="shield" size={14} label={tr("Модератор сервера", "Server moderator")} className="member__moderator" />
         )}
         {!isSelf && (localMuted || volume !== DEFAULT_VOLUME) && (
-          <span className="member__volume">{localMuted ? <Icon name="speakerOff" size={14} label="Заглушен для вас" /> : `${volume}%`}</span>
+          <span className="member__volume">{localMuted ? <Icon name="speakerOff" size={14} label={tr("Заглушен для вас", "Muted for you")} /> : `${volume}%`}</span>
         )}
         {member.streaming &&
           (isSelf ? (
@@ -164,7 +172,7 @@ function MemberRow({ userId, channelId, drag, grab }: { userId: UserId; channelI
               className="live-badge live-badge--watch"
               role="button"
               tabIndex={0}
-              aria-label={`Смотреть стрим: ${member.name}`}
+              aria-label={`${tr("Смотреть стрим", "Watch the stream")}: ${member.name}`}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
@@ -181,11 +189,11 @@ function MemberRow({ userId, channelId, drag, grab }: { userId: UserId; channelI
             </span>
           ))}
         {member.silenced ? (
-          <Icon name="mic" off size={15} label="Говорить запрещено" className="member__state member__state--silenced" />
+          <Icon name="mic" off size={15} label={tr("Говорить запрещено", "Silenced")} className="member__state member__state--silenced" />
         ) : deafened ? (
-          <Icon name="headphones" off size={15} label="Звук выключен" className="member__state" />
+          <Icon name="headphones" off size={15} label={tr("Звук выключен", "Deafened")} className="member__state" />
         ) : (
-          micMuted && <Icon name="mic" off size={15} label="Микрофон выключен" className="member__state" />
+          micMuted && <Icon name="mic" off size={15} label={tr("Микрофон выключен", "Mic muted")} className="member__state" />
         )}
       </button>
     </li>

@@ -5,6 +5,7 @@ import { MAX_VOLUME, MIN_VOLUME, VOLUME_STEP } from "../domain/volume.ts";
 import { useCampsController } from "./camps-context.tsx";
 import { Avatar } from "./Avatar.tsx";
 import { Icon } from "@ourcamp/ui/Icon.tsx";
+import { tr } from "@ourcamp/ui/i18n.ts";
 import { useVoice, useVoiceController } from "./voice-context.tsx";
 
 const MARGIN = 8;
@@ -26,12 +27,12 @@ function Moderation({ userId, close }: { userId: UserId; close: () => void }) {
   const targets = channels.filter((c) => c.id !== here);
 
   return (
-    <div className="volume-menu__actions" role="group" aria-label="Модерация">
+    <div className="volume-menu__actions" role="group" aria-label={tr("Модерация", "Moderation")}>
       {mayMove && here !== undefined && targets.length > 0 && (
         <>
           <button type="button" className="menu-button" aria-expanded={open === "move"} onClick={() => setOpen(open === "move" ? "none" : "move")}>
             <Icon name="move" size={16} />
-            Перенести в канал
+            {tr("Перенести в канал", "Move to a channel")}
           </button>
           {open === "move" && (
             <div className="menu-sublist">
@@ -64,11 +65,16 @@ function Moderation({ userId, close }: { userId: UserId; close: () => void }) {
             }}
           >
             <Icon name="mic" off={!member.silenced} size={16} />
-            {member.silenced ? "Разрешить говорить" : "Запретить говорить"}
+            {member.silenced ? tr("Разрешить говорить", "Let speak") : tr("Запретить говорить", "Silence")}
           </button>
           {open === "kick" ? (
-            <div className="menu-confirm" role="alertdialog" aria-label={`Выгнать ${member.name}`}>
-              <span>Выгнать «{member.name}» с сервера? Вернуться можно по приглашению.</span>
+            <div className="menu-confirm" role="alertdialog" aria-label={tr(`Выгнать ${member.name}`, `Kick ${member.name}`)}>
+              <span>
+                {tr(
+                  `Выгнать «${member.name}» с сервера? Вернуться можно по приглашению.`,
+                  `Kick “${member.name}” from the server? They can come back with an invite.`,
+                )}
+              </span>
               <span className="menu-confirm__actions">
                 <button
                   type="button"
@@ -78,17 +84,17 @@ function Moderation({ userId, close }: { userId: UserId; close: () => void }) {
                     void camps.kick(userId);
                   }}
                 >
-                  Выгнать
+                  {tr("Выгнать", "Kick")}
                 </button>
                 <button type="button" className="menu-confirm__button" onClick={() => setOpen("none")}>
-                  Отмена
+                  {tr("Отмена", "Cancel")}
                 </button>
               </span>
             </div>
           ) : (
             <button type="button" className="menu-button" data-danger onClick={() => setOpen("kick")}>
               <Icon name="kick" size={16} />
-              Выгнать с сервера
+              {tr("Выгнать с сервера", "Kick from the server")}
             </button>
           )}
         </>
@@ -151,7 +157,7 @@ export function VolumeMenu() {
       ref={ref}
       className="volume-menu"
       role="dialog"
-      aria-label={`Громкость: ${member.name}`}
+      aria-label={`${tr("Громкость", "Volume")}: ${member.name}`}
       style={position ?? { left: menu.x, top: menu.y, visibility: "hidden" }}
     >
       <div className="volume-menu__head">
@@ -160,9 +166,9 @@ export function VolumeMenu() {
       </div>
 
       <label className="volume-menu__label" htmlFor="member-volume">
-        Громкость для вас
+        {tr("Громкость для вас", "Volume for you")}
         <output htmlFor="member-volume" className="volume-menu__value" data-muted={prefs.muted || undefined}>
-          {prefs.muted ? "заглушен" : `${prefs.volume}%`}
+          {prefs.muted ? tr("заглушен", "muted") : `${prefs.volume}%`}
         </output>
       </label>
       <input
@@ -193,7 +199,7 @@ export function VolumeMenu() {
           onClick={() => void voice.toggleLocalMute(menu.userId)}
         >
           <Icon name={prefs.muted ? "speaker" : "speakerOff"} size={16} />
-          {prefs.muted ? "Включить звук" : "Заглушить для меня"}
+          {prefs.muted ? tr("Включить звук", "Unmute") : tr("Заглушить для меня", "Mute for me")}
         </button>
       </div>
 

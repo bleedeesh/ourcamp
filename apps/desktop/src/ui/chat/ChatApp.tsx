@@ -7,6 +7,7 @@ import { Composer } from "./Composer.tsx";
 import { Feed } from "./Feed.tsx";
 import { useChat, useChatController } from "./chat-context.tsx";
 import { makePhoto } from "./make-photo.ts";
+import { tr } from "@ourcamp/ui/i18n.ts";
 
 /** The chat window (M5 step 3, ADR-0046): the mockup's screen 9. */
 export function ChatApp() {
@@ -29,7 +30,7 @@ export function ChatApp() {
     <div className="chat-app" onDragOver={(e) => e.preventDefault()} onDrop={drop}>
       <ChatTitleBar />
       {status === "none" ? (
-        <p className="chat-empty">Откройте сервер в главном окне — здесь появятся его чаты</p>
+        <p className="chat-empty">{tr("Откройте сервер в главном окне — здесь появятся его чаты", "Open a server in the main window — its chats will show up here")}</p>
       ) : status === "loading" ? (
         <div className="chat-app__body" aria-busy="true" />
       ) : (
@@ -55,13 +56,13 @@ function ChatTitleBar() {
       <span className="titlebar__brand titlebar__brand--chat" data-tauri-drag-region>
         <Icon name="chat" size={14} />
         <span className="titlebar__title" data-tauri-drag-region>
-          {campName ? `Чат · ${campName}` : "Чат"}
+          {campName ? `${tr("Чат", "Chat")} · ${campName}` : tr("Чат", "Chat")}
         </span>
       </span>
-      <button type="button" className="titlebar__button" aria-label="Свернуть" onClick={minimize}>
+      <button type="button" className="titlebar__button" aria-label={tr("Свернуть", "Minimize")} onClick={minimize}>
         <Icon name="minimize" size={14} />
       </button>
-      <button type="button" className="titlebar__button titlebar__button--close" aria-label="Закрыть окно" onClick={close}>
+      <button type="button" className="titlebar__button titlebar__button--close" aria-label={tr("Закрыть окно", "Close window")} onClick={close}>
         <Icon name="close" size={14} />
       </button>
     </header>
@@ -73,7 +74,7 @@ function ChatBody({ onView }: { onView: (url: string) => void }) {
   return (
     <div className="chat-app__body">
       {chats.length === 0 ? (
-        <p className="chat-empty">На этом сервере нет чатов — их добавляет владелец в окне сервера</p>
+        <p className="chat-empty">{tr("На этом сервере нет чатов — их добавляет владелец в окне сервера", "This server has no chats — the owner adds them in the server window")}</p>
       ) : (
         <>
           <ChatTabs />
@@ -109,11 +110,11 @@ function ChatTabs() {
   return (
     <div className="chat-tabs__wrap" data-more-left={more.left || undefined} data-more-right={more.right || undefined}>
       {more.left && (
-        <button type="button" className="chat-tabs__more chat-tabs__more--left" aria-label="Чаты левее" tabIndex={-1} onClick={() => page(-1)}>
+        <button type="button" className="chat-tabs__more chat-tabs__more--left" aria-label={tr("Чаты левее", "Chats to the left")} tabIndex={-1} onClick={() => page(-1)}>
           <Icon name="back" size={16} />
         </button>
       )}
-      <div ref={strip} className="chat-tabs" role="tablist" aria-label="Чаты сервера">
+      <div ref={strip} className="chat-tabs" role="tablist" aria-label={tr("Чаты сервера", "Server chats")}>
         {chats.map((c) => {
           const unread = c.id === activeId ? 0 : Math.max(0, (latest[c.id] ?? 0) - (read[c.id] ?? 0));
           return (
@@ -137,7 +138,7 @@ function ChatTabs() {
         })}
       </div>
       {more.right && (
-        <button type="button" className="chat-tabs__more chat-tabs__more--right" aria-label="Чаты правее" tabIndex={-1} onClick={() => page(1)}>
+        <button type="button" className="chat-tabs__more chat-tabs__more--right" aria-label={tr("Чаты правее", "Chats to the right")} tabIndex={-1} onClick={() => page(1)}>
           <Icon name="forward" size={16} />
         </button>
       )}
@@ -191,9 +192,9 @@ function PhotoViewer({ url, onClose }: { url: string; onClose: () => void }) {
     return () => window.removeEventListener("keydown", key);
   }, [onClose]);
   return (
-    <div className="photo-viewer" role="dialog" aria-modal="true" aria-label="Фото" onClick={onClose}>
+    <div className="photo-viewer" role="dialog" aria-modal="true" aria-label={tr("Фото", "Photo")} onClick={onClose}>
       <img className="photo-viewer__image" src={url} alt="" />
-      <button type="button" className="photo-viewer__close" aria-label="Закрыть фото" onClick={onClose}>
+      <button type="button" className="photo-viewer__close" aria-label={tr("Закрыть фото", "Close photo")} onClick={onClose}>
         <Icon name="close" size={18} />
       </button>
     </div>

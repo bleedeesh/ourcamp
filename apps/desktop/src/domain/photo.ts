@@ -1,3 +1,5 @@
+import { tr } from "@ourcamp/ui/i18n.ts";
+
 /** The longest side of a photo sent to a chat (ADR-0046): sharp on a screen, small to send. */
 export const MAX_PHOTO_SIDE = 1600;
 /** The largest photo a camp keeps (`oc_proto::MAX_PHOTO_BYTES`). */
@@ -42,13 +44,24 @@ export function isMovingWebp(head: Uint8Array): boolean {
 
 /** Why a GIF cannot go, as a sentence; `null` when it can. It goes as it is, so it cannot be made smaller. */
 export function gifRefusal(bytes: number, width: number, height: number): string | null {
-  if (bytes > MAX_GIF_BYTES) return `GIF весит больше ${sizeLabel(MAX_GIF_BYTES)} — такой отправить нельзя`;
-  if (Math.max(width, height) > MAX_GIF_SIDE) return `GIF слишком большой: можно до ${MAX_GIF_SIDE} точек по длинной стороне`;
+  if (bytes > MAX_GIF_BYTES) {
+    const max = sizeLabel(MAX_GIF_BYTES);
+    return tr(`GIF весит больше ${max} — такой отправить нельзя`, `This GIF is over ${max} — it can’t be sent`);
+  }
+  if (Math.max(width, height) > MAX_GIF_SIDE) {
+    return tr(
+      `GIF слишком большой: можно до ${MAX_GIF_SIDE} точек по длинной стороне`,
+      `This GIF is too big: up to ${MAX_GIF_SIDE} pixels on the long side`,
+    );
+  }
   return null;
 }
 
-/** "1,4 МБ", "380 КБ". */
+/** "1,4 МБ", "380 КБ"; "1.4 MB", "380 KB". */
 export function sizeLabel(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} МБ`;
-  return `${Math.max(1, Math.round(bytes / 1024))} КБ`;
+  if (bytes >= 1024 * 1024) {
+    const mb = (bytes / (1024 * 1024)).toFixed(1);
+    return tr(`${mb.replace(".", ",")} МБ`, `${mb} MB`);
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} ${tr("КБ", "KB")}`;
 }

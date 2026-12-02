@@ -12,12 +12,13 @@ import {
   thresholdLabel,
 } from "../../domain/sound.ts";
 import type { MicMode, SoundApi, SoundSettings, TalkKey } from "../../engine/sound-api.ts";
+import { tr } from "@ourcamp/ui/i18n.ts";
 
 /** How often the bar asks for the level: the rate levels go by everywhere (~20 Hz). */
 const METER_EVERY_MS = 50;
 
-const VOICE_MODE: { value: MicMode; label: string } = { value: "voice", label: "Голосом" };
-const KEY_MODE: { value: MicMode; label: string } = { value: "key", label: "Пока зажата клавиша" };
+const voiceMode = (): { value: MicMode; label: string } => ({ value: "voice", label: tr("Голосом", "By voice") });
+const keyMode = (): { value: MicMode; label: string } => ({ value: "key", label: tr("Пока зажата клавиша", "While a key is held") });
 
 /**
  * The key that opens the microphone: the next key or side mouse button pressed becomes it,
@@ -53,7 +54,7 @@ function TalkKeyPicker({ value, onPick }: { value: TalkKey | null; onPick: (key:
 
   return (
     <button type="button" className="wide-button talk-key" data-waiting={waiting || undefined} onClick={() => setWaiting(!waiting)}>
-      {waiting ? "Нажмите клавишу… (Esc — отмена)" : (value?.label ?? "Назначить клавишу")}
+      {waiting ? tr("Нажмите клавишу… (Esc — отмена)", "Press a key… (Esc to cancel)") : (value?.label ?? tr("Назначить клавишу", "Assign a key"))}
     </button>
   );
 }
@@ -144,11 +145,11 @@ export function SoundTab({ api }: { api: SoundApi }) {
 
   return (
     <div className="settings-section">
-      <h2 className="settings-section__title">Звук</h2>
+      <h2 className="settings-section__title">{tr("Звук", "Sound")}</h2>
       {sound !== null && (
         <>
           <span id="settings-mic" className="field__label">
-            Микрофон
+            {tr("Микрофон", "Microphone")}
           </span>
           <Select
             labelledBy="settings-mic"
@@ -157,7 +158,7 @@ export function SoundTab({ api }: { api: SoundApi }) {
             onChange={(value) => void choose(api.setMicrophone(deviceChoice(value)))}
           />
           <span id="settings-output" className="field__label">
-            Наушники или колонки
+            {tr("Наушники или колонки", "Headphones or speakers")}
           </span>
           <Select
             labelledBy="settings-output"
@@ -166,7 +167,7 @@ export function SoundTab({ api }: { api: SoundApi }) {
             onChange={(value) => void choose(api.setOutput(deviceChoice(value)))}
           />
           <label className="volume-menu__label" htmlFor="settings-volume">
-            Общая громкость
+            {tr("Общая громкость", "Master volume")}
             <output htmlFor="settings-volume" className="volume-menu__value">
               {sound.volume}%
             </output>
@@ -184,19 +185,19 @@ export function SoundTab({ api }: { api: SoundApi }) {
             onKeyUp={(e) => changeVolume(Number(e.currentTarget.value), true)}
           />
           <span id="settings-mic-mode" className="field__label">
-            Как включается микрофон
+            {tr("Как включается микрофон", "How the mic turns on")}
           </span>
           <Select
             labelledBy="settings-mic-mode"
             value={sound.micMode}
-            options={sound.talkKeyWorks ? [VOICE_MODE, KEY_MODE] : [VOICE_MODE]}
+            options={sound.talkKeyWorks ? [voiceMode(), keyMode()] : [voiceMode()]}
             onChange={(mode) => void choose(api.setMicMode(mode))}
           />
           <MicMeter api={api} threshold={byKey ? null : sound.voiceThreshold} onProblem={setProblem} />
           {!byKey ? (
             <>
               <label className="volume-menu__label" htmlFor="settings-threshold">
-                Порог
+                {tr("Порог", "Threshold")}
                 <output htmlFor="settings-threshold" className="volume-menu__value">
                   {thresholdLabel(sound.voiceThreshold)}
                 </output>
@@ -213,26 +214,31 @@ export function SoundTab({ api }: { api: SoundApi }) {
                 onPointerUp={(e) => changeThreshold(Number(e.currentTarget.value), true)}
                 onKeyUp={(e) => changeThreshold(Number(e.currentTarget.value), true)}
               />
-              <p className="settings-section__note">Голос идёт в канал, когда полоска заходит за отметку.</p>
+              <p className="settings-section__note">
+                {tr("Голос идёт в канал, когда полоска заходит за отметку.", "Your voice goes to the channel when the bar passes the mark.")}
+              </p>
             </>
           ) : (
             <>
-              <span className="field__label">Клавиша</span>
+              <span className="field__label">{tr("Клавиша", "Key")}</span>
               <TalkKeyPicker value={sound.talkKey} onPick={pickKey} />
               <p className="settings-section__note">
                 {sound.talkKey === null
-                  ? "Пока клавиша не назначена, микрофон не включится."
-                  : "Голос идёт в канал, пока клавиша зажата, даже если окно свёрнуто. В других программах она работает как обычно."}
+                  ? tr("Пока клавиша не назначена, микрофон не включится.", "Until a key is assigned, the mic won’t turn on.")
+                  : tr(
+                      "Голос идёт в канал, пока клавиша зажата, даже если окно свёрнуто. В других программах она работает как обычно.",
+                      "Your voice goes to the channel while the key is held, even with the window minimized. In other programs it works as usual.",
+                    )}
               </p>
             </>
           )}
           <Switch
-            name="Шумоподавление"
+            name={tr("Шумоподавление", "Noise suppression")}
             on={sound.noiseSuppression}
             onChange={(on) => void choose(api.setProcessing(on, sound.echoCancellation))}
           />
           <Switch
-            name="Эхоподавление"
+            name={tr("Эхоподавление", "Echo cancellation")}
             on={sound.echoCancellation}
             onChange={(on) => void choose(api.setProcessing(sound.noiseSuppression, on))}
           />

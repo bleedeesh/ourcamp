@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 oc-web = { path = "../oc-web" }
+oc-i18n = { path = "../oc-i18n" }
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

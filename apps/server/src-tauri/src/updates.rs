@@ -56,7 +56,9 @@ pub async fn update_install(
     app: AppHandle,
     updates: State<'_, UpdatesState>,
 ) -> Result<(), String> {
-    let service = updates.as_ref().ok_or("Обновления выключены")?;
+    let service = updates
+        .as_ref()
+        .ok_or(oc_i18n::tr!("Обновления выключены", "Updates are off"))?;
     service.install().await?;
     app.exit(0);
     Ok(())

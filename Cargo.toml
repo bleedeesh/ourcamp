@@ -9,6 +9,7 @@ members = [
     "crates/oc-web",
     "crates/oc-link-preview",
     "crates/oc-update",
+    "crates/oc-i18n",
     "crates/oc-server",
     "apps/desktop/src-tauri",
     "apps/server/src-tauri",
@@ -27,6 +28,7 @@ default-members = [
     "crates/oc-web",
     "crates/oc-link-preview",
     "crates/oc-update",
+    "crates/oc-i18n",
     "crates/oc-server",
 ]
 

@@ -9,7 +9,16 @@ use oc_server::network::{is_public, AddressKind, AddressOption};
 use oc_server::ports::PortsState;
 
 /// Said when the router's own address is "grey".
-const GREY: &str = "Провайдер даёт «серый» адрес (CGNAT): из интернета к этому ПК не                     подключиться, даже с открытыми портами. Друзей можно позвать через                     Radmin VPN, или сервер — на хостинг";
+fn grey() -> &'static str {
+    oc_i18n::tr!(
+        "Провайдер даёт «серый» адрес (CGNAT): из интернета к этому ПК не \
+         подключиться, даже с открытыми портами. Друзей можно позвать через \
+         Radmin VPN, или сервер — на хостинг",
+        "Your provider gives a “grey” address (CGNAT): this PC can’t be reached from \
+         the internet, even with open ports. Invite friends over Radmin VPN, or put \
+         the server on a hosting"
+    )
+}
 use serde::{Deserialize, Serialize};
 
 /// The window's own settings, next to the camp's data.
@@ -110,12 +119,12 @@ impl Reach {
 /// How the owner reads a kind.
 fn title(kind: AddressKind) -> &'static str {
     match kind {
-        AddressKind::Lan => "Локальная сеть",
-        AddressKind::Public => "Внешний адрес",
+        AddressKind::Lan => oc_i18n::tr!("Локальная сеть", "Local network"),
+        AddressKind::Public => oc_i18n::tr!("Внешний адрес", "Public address"),
         AddressKind::Radmin => "Radmin VPN",
         AddressKind::Hamachi => "Hamachi",
         AddressKind::Tailscale => "Tailscale",
-        AddressKind::Router => "Интернет через роутер",
+        AddressKind::Router => oc_i18n::tr!("Интернет через роутер", "Internet via the router"),
     }
 }
 
@@ -135,16 +144,18 @@ pub fn resolve(choice: &AddressChoice, options: &[AddressOption]) -> (Host, Opti
             let kind = AddressKind::parse(which);
             if let Some(found) = kind.and_then(|k| options.iter().find(|o| o.kind == k)) {
                 if found.kind == AddressKind::Router && !is_public(found.ip) {
-                    return (default(), Some(GREY.to_owned()));
+                    return (default(), Some(grey().to_owned()));
                 }
                 return (Host::Ipv4(found.ip), None);
             }
             let name: &str = kind.map_or(which, |k| title(k));
             (
                 default(),
-                Some(format!(
+                Some(oc_i18n::trf!(
                     "{name} сейчас не найден — ссылка ведёт по основной сети. \
-                     Включите его и выберите снова"
+                     Включите его и выберите снова",
+                    "{name} isn’t found now — the link goes over the main network. \
+                     Turn it on and choose it again"
                 )),
             )
         }
@@ -152,8 +163,9 @@ pub fn resolve(choice: &AddressChoice, options: &[AddressOption]) -> (Host, Opti
             Ok(host) => (host, None),
             Err(_) => (
                 default(),
-                Some(format!(
-                    "«{host}» — не адрес; ссылка ведёт по основной сети"
+                Some(oc_i18n::trf!(
+                    "«{host}» — не адрес; ссылка ведёт по основной сети",
+                    "“{host}” isn’t an address; the link goes over the main network"
                 )),
             ),
         },
@@ -165,10 +177,13 @@ pub fn resolve(choice: &AddressChoice, options: &[AddressOption]) -> (Host, Opti
 /// # Errors
 /// A sentence for the window.
 pub fn check_custom(host: &str) -> Result<(), String> {
-    host.trim()
-        .parse::<Host>()
-        .map(drop)
-        .map_err(|_| "Введите домен (mycamp.duckdns.org) или IP (85.12.34.56)".into())
+    host.trim().parse::<Host>().map(drop).map_err(|_| {
+        oc_i18n::tr!(
+            "Введите домен (mycamp.duckdns.org) или IP (85.12.34.56)",
+            "Enter a domain (mycamp.duckdns.org) or an IP (85.12.34.56)"
+        )
+        .into()
+    })
 }
 
 #[derive(Default, Serialize, Deserialize)]

@@ -131,9 +131,12 @@ impl Overlay {
     pub fn set(&self, prefs: OverlayPrefs) -> Result<(), String> {
         *self.prefs.lock().unwrap_or_else(PoisonError::into_inner) = prefs;
         match &self.dir {
-            Some(dir) => prefs
-                .save(dir)
-                .map_err(|e| format!("Не удалось сохранить настройку оверлея: {e}")),
+            Some(dir) => prefs.save(dir).map_err(|e| {
+                oc_i18n::trf!(
+                    "Не удалось сохранить настройку оверлея: {e}",
+                    "Couldn’t save the overlay setting: {e}"
+                )
+            }),
             None => Ok(()),
         }
     }
@@ -179,7 +182,7 @@ pub fn sync_later(app: &AppHandle) {
 
 fn open(app: &AppHandle, corner: Corner) -> tauri::Result<()> {
     let window = WebviewWindowBuilder::new(app, OVERLAY, WebviewUrl::App("overlay.html".into()))
-        .title("Оверлей — OurCamp")
+        .title(crate::windows::title(OVERLAY).unwrap_or_default())
         .inner_size(SIZE.0, SIZE.1)
         .resizable(false)
         .decorations(false)

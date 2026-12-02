@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react";
 import type { CueSettings, SoundApi, SoundSettings } from "../../engine/sound-api.ts";
 import { Switch } from "./SoundTab.tsx";
+import { tr } from "@ourcamp/ui/i18n.ts";
 
-const CUES: readonly { readonly id: keyof CueSettings; readonly name: string }[] = [
-  { id: "micOff", name: "Микрофон выключен" },
-  { id: "micOn", name: "Микрофон включён" },
-  { id: "joined", name: "Вход в канал" },
-  { id: "left", name: "Выход из канала" },
-  { id: "streamStarted", name: "Начало стрима" },
-  { id: "streamStopped", name: "Конец стрима" },
-  { id: "viewerJoined", name: "Зритель пришёл на ваш стрим" },
-  { id: "viewerLeft", name: "Зритель ушёл с вашего стрима" },
+const cues = (): readonly { readonly id: keyof CueSettings; readonly name: string }[] => [
+  { id: "micOff", name: tr("Микрофон выключен", "Mic muted") },
+  { id: "micOn", name: tr("Микрофон включён", "Mic unmuted") },
+  { id: "joined", name: tr("Вход в канал", "Joining a channel") },
+  { id: "left", name: tr("Выход из канала", "Leaving a channel") },
+  { id: "streamStarted", name: tr("Начало стрима", "Stream started") },
+  { id: "streamStopped", name: tr("Конец стрима", "Stream ended") },
+  { id: "viewerJoined", name: tr("Зритель пришёл на ваш стрим", "A viewer joined your stream") },
+  { id: "viewerLeft", name: tr("Зритель ушёл с вашего стрима", "A viewer left your stream") },
 ];
 
 function message(e: unknown): string {
@@ -34,9 +35,9 @@ export function NotificationsTab({ api }: { api: SoundApi }) {
 
   return (
     <section className="settings-section">
-      <h2 className="settings-section__title">Уведомления</h2>
+      <h2 className="settings-section__title">{tr("Уведомления", "Notifications")}</h2>
       {sound &&
-        CUES.map((cue) => (
+        cues().map((cue) => (
           <Switch
             key={cue.id}
             name={cue.name}
@@ -49,7 +50,12 @@ export function NotificationsTab({ api }: { api: SoundApi }) {
           {problem}
         </p>
       )}
-      <p className="settings-section__note">Включённый звук сразу прозвучит. Пока звук приложения выключен, сигналов тоже нет.</p>
+      <p className="settings-section__note">
+        {tr(
+          "Включённый звук сразу прозвучит. Пока звук приложения выключен, сигналов тоже нет.",
+          "A sound plays as soon as you turn it on. While the app is deafened, there are no sounds either.",
+        )}
+      </p>
     </section>
   );
 }

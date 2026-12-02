@@ -293,7 +293,13 @@ mod other {
     use super::{SourceKind, StreamQuality, StreamSource, ViewStatus};
     use crate::audio::engine::StreamOutlet;
 
-    const LATER: &str = "Стримы на этой системе появятся позже (M6, шаг 6)";
+    fn later() -> String {
+        oc_i18n::tr!(
+            "Стримы на этой системе появятся позже (M6, шаг 6)",
+            "Streams on this system arrive later (M6, step 6)"
+        )
+        .to_owned()
+    }
 
     pub struct ScreenStream;
 
@@ -317,7 +323,7 @@ mod other {
             _quality: StreamQuality,
             _sound: bool,
         ) -> impl Future<Output = Result<Self, String>> {
-            std::future::ready(Err(LATER.to_owned()))
+            std::future::ready(Err(later()))
         }
 
         pub fn ended(&mut self) -> oneshot::Receiver<()> {
@@ -351,7 +357,7 @@ mod other {
             _window: WebviewWindow,
             _outlet: StreamOutlet,
         ) -> impl Future<Output = Result<Self, String>> {
-            std::future::ready(Err(LATER.to_owned()))
+            std::future::ready(Err(later()))
         }
 
         pub fn user_id(&self) -> &'static str {

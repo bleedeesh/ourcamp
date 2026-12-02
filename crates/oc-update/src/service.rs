@@ -145,9 +145,16 @@ impl Service {
         let update = {
             let mut state = self.state.lock().unwrap();
             if state.0.progress.is_some() || state.0.installing {
-                return Err("Обновление уже скачивается".into());
+                return Err(oc_i18n::tr!(
+                    "Обновление уже скачивается",
+                    "The update is already downloading"
+                )
+                .into());
             }
-            let update = state.1.clone().ok_or("Обновлений нет")?;
+            let update = state
+                .1
+                .clone()
+                .ok_or(oc_i18n::tr!("Обновлений нет", "No updates"))?;
             state.0.progress = Some(0.0);
             update
         };
@@ -178,6 +185,11 @@ impl Service {
             })
             .await
             .map_err(|e: UpdateError| e.to_string())?;
-        install(&path).map_err(|e| format!("Не удалось запустить установщик: {e}"))
+        install(&path).map_err(|e| {
+            oc_i18n::trf!(
+                "Не удалось запустить установщик: {e}",
+                "Couldn’t start the installer: {e}"
+            )
+        })
     }
 }

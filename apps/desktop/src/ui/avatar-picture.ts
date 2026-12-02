@@ -1,3 +1,4 @@
+import { tr } from "@ourcamp/ui/i18n.ts";
 import { AVATAR_SIZE, cropSquare, MAX_AVATAR_BYTES } from "../domain/avatar.ts";
 
 /** Encodings to try, best first: WebP where the webview can make it, else PNG. */
@@ -21,14 +22,14 @@ export async function makeAvatar(file: Blob): Promise<Uint8Array> {
   try {
     bitmap = await createImageBitmap(file);
   } catch {
-    throw new Error("Это не картинка — выберите PNG, JPEG, WebP или GIF");
+    throw new Error(tr("Это не картинка — выберите PNG, JPEG, WebP или GIF", "That’s not a picture — choose a PNG, JPEG, WebP or GIF"));
   }
   const { sx, sy, side } = cropSquare(bitmap.width, bitmap.height);
   const canvas = document.createElement("canvas");
   canvas.width = AVATAR_SIZE;
   canvas.height = AVATAR_SIZE;
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("Не получилось обработать картинку");
+  if (!context) throw new Error(tr("Не получилось обработать картинку", "Couldn’t process the picture"));
   context.imageSmoothingQuality = "high";
   context.drawImage(bitmap, sx, sy, side, side, 0, 0, AVATAR_SIZE, AVATAR_SIZE);
   bitmap.close();
@@ -39,5 +40,5 @@ export async function makeAvatar(file: Blob): Promise<Uint8Array> {
       return new Uint8Array(await blob.arrayBuffer());
     }
   }
-  throw new Error("Картинка слишком сложная — попробуйте другую");
+  throw new Error(tr("Картинка слишком сложная — попробуйте другую", "The picture is too complex — try another one"));
 }

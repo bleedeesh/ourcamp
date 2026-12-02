@@ -1,3 +1,4 @@
+import { tr } from "@ourcamp/ui/i18n.ts";
 import { createStore, type Store } from "../lib/store.ts";
 import type {
   JoinRequest,
@@ -344,7 +345,7 @@ export class VoiceController {
       // The camp says the channel is gone meanwhile: nothing to come back to.
       if (!this.store.get().camp.channels.some((c) => c.id === channelId)) {
         this.#rejoining = false;
-        this.#out("Канал удалён");
+        this.#out(tr("Канал удалён", "The channel was deleted"));
         return;
       }
       try {

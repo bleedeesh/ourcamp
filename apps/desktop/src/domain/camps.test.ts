@@ -10,7 +10,7 @@ import type {
   ChatUpdate,
   OpenCamp,
 } from "../engine/camp-api.ts";
-import { campfires, CampsController, campShort, NO_CAMP } from "./camps.ts";
+import { campfires, CampsController, campShort, NO_CAMP, SERVER_PAGE } from "./camps.ts";
 import { FakeEngine, MemoryStorage } from "./test-support.ts";
 import { VoiceController } from "./voice.ts";
 import { VolumeBook } from "./volume.ts";
@@ -154,7 +154,9 @@ class FakeCampApi implements CampApi {
   linkPreview(): Promise<null> {
     return Promise.resolve(null);
   }
-  openLink(): Promise<void> {
+  opened: string[] = [];
+  openLink(url: string): Promise<void> {
+    this.opened.push(url);
     return Promise.resolve();
   }
   send(): Promise<ChatMessage> {
@@ -427,6 +429,15 @@ test("copy invite puts the camp's link on the clipboard and says so", async () =
   assert.deepEqual(copied, [LINK]);
   assert.equal(camps.store.get().switcherOpen, false);
   assert.match(camps.store.get().notice ?? "", /скопирована/);
+});
+
+test("create a server opens the site's page on hosting one and closes the switcher", async () => {
+  const { api, camps } = setup();
+  await camps.start();
+  camps.toggleSwitcher();
+  await camps.openServerPage();
+  assert.deepEqual(api.opened, [SERVER_PAGE]);
+  assert.equal(camps.store.get().switcherOpen, false);
 });
 
 test("cancel returns where you came from", async () => {

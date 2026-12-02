@@ -69,7 +69,13 @@ pub(crate) fn spawn(
                             external_ip,
                             answers,
                         },
-                        None => PortsState::Failed("роутер не назвал внешний адрес".into()),
+                        None => PortsState::Failed(
+                            oc_i18n::tr!(
+                                "роутер не назвал внешний адрес",
+                                "the router didn’t tell its public address"
+                            )
+                            .into(),
+                        ),
                     });
                     RENEW_EVERY
                 }
@@ -102,11 +108,16 @@ async fn open_all(gateway: &Gateway, ports: &[Port]) -> Result<(), String> {
             .add_port(port.protocol, port.number, LEASE)
             .await
             .map_err(|e| match e {
-                crate::upnp::UpnpError::Refused { code: 718, .. } => format!(
+                crate::upnp::UpnpError::Refused { code: 718, .. } => oc_i18n::trf!(
                     "порт {} на роутере уже занят другим устройством",
+                    "port {} on the router is already taken by another device",
                     port.number
                 ),
-                other => format!("роутер не открыл порт {}: {other}", port.number),
+                other => oc_i18n::trf!(
+                    "роутер не открыл порт {}: {other}",
+                    "the router didn’t open port {}: {other}",
+                    port.number
+                ),
             })?;
     }
     Ok(())

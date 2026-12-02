@@ -15,6 +15,7 @@ path = "src/main.rs"
 oc-invite = { path = "../oc-invite" }
 oc-tls = { path = "../oc-tls" }
 oc-proto = { path = "../oc-proto" }
+oc-i18n = { path = "../oc-i18n" }
 livekit-token = "0.3.1"
 ring = "0.17"
 axum = { version = "0.8", default-features = false, features = ["json", "query", "tokio", "http1", "ws"] }

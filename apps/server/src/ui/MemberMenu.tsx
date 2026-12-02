@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "@ourcamp/ui/Icon.tsx";
+import { tr } from "@ourcamp/ui/i18n.ts";
 
 import type { ServerApi } from "../api.ts";
 import type { Channel, Member } from "../status.ts";
@@ -81,7 +82,7 @@ export function MemberMenu({
       ref={ref}
       className="context-menu"
       role="dialog"
-      aria-label={`Действия: ${member.name}`}
+      aria-label={tr(`Действия: ${member.name}`, `Actions: ${member.name}`)}
       style={position ?? { left: at.x, top: at.y, visibility: "hidden" }}
     >
       <div className="context-menu__head">
@@ -92,7 +93,7 @@ export function MemberMenu({
         <>
           <button type="button" className="context-menu__item" aria-expanded={open === "move"} onClick={() => setOpen(open === "move" ? "none" : "move")}>
             <Icon name="move" size={16} />
-            Перенести в канал
+            {tr("Перенести в канал", "Move to channel")}
           </button>
           {open === "move" &&
             targets.map((c) => (
@@ -114,24 +115,29 @@ export function MemberMenu({
         onClick={() => void act(() => api.setSilenced(member.userId, !member.silenced))}
       >
         <Icon name="mic" off={!member.silenced} size={16} />
-        {member.silenced ? "Разрешить говорить" : "Запретить говорить"}
+        {member.silenced ? tr("Разрешить говорить", "Allow speaking") : tr("Запретить говорить", "Silence")}
       </button>
       {open === "kick" ? (
-        <div className="context-menu__confirm" role="alertdialog" aria-label={`Выгнать ${member.name}`}>
-          <span>Выгнать «{member.name}» с сервера? Вернуться можно по ссылке для друзей.</span>
+        <div className="context-menu__confirm" role="alertdialog" aria-label={tr(`Выгнать ${member.name}`, `Kick ${member.name}`)}>
+          <span>
+            {tr(
+              `Выгнать «${member.name}» с сервера? Вернуться можно по ссылке для друзей.`,
+              `Kick “${member.name}” from the server? They can come back by the link for friends.`,
+            )}
+          </span>
           <span className="member__actions">
             <button type="button" className="small-button small-button--danger" onClick={() => void act(() => api.kick(member.userId))}>
-              Выгнать
+              {tr("Выгнать", "Kick")}
             </button>
             <button type="button" className="small-button" onClick={() => setOpen("none")}>
-              Отмена
+              {tr("Отмена", "Cancel")}
             </button>
           </span>
         </div>
       ) : (
         <button type="button" className="context-menu__item" data-danger onClick={() => setOpen("kick")}>
           <Icon name="kick" size={16} />
-          Выгнать с сервера
+          {tr("Выгнать с сервера", "Kick from server")}
         </button>
       )}
       {error && <span className="name-edit__error">{error}</span>}

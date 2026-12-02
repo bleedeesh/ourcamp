@@ -1,3 +1,4 @@
+import { plural } from "@ourcamp/ui/i18n.ts";
 import type { ChannelInfo } from "../engine/camp-api.ts";
 
 /** Chat id → a message number (`seq`): the last one there, or the last one read. */
@@ -30,8 +31,5 @@ export function badgeText(unread: number): string {
 
 /** "3 непрочитанных", "1 непрочитанное", for screen readers. */
 export function unreadLabel(n: number): string {
-  const mod10 = n % 10;
-  const mod100 = n % 100;
-  if (mod10 === 1 && mod100 !== 11) return `${n} непрочитанное`;
-  return `${n} непрочитанных`;
+  return `${n} ${plural(n, ["непрочитанное", "непрочитанных", "непрочитанных"], ["unread", "unread"])}`;
 }

@@ -5,8 +5,10 @@
 
 mod audio;
 mod camps;
+mod chat_dock;
 mod commands;
 mod deep_link;
+mod language;
 mod levels;
 mod open_link;
 mod overlay;
@@ -47,11 +49,19 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         if window.label() == windows::MAIN {
             api.prevent_close();
             let _ = window.hide();
+            chat_dock::hide_with_main(window.app_handle());
         }
         if window.label() == windows::STREAM {
             api.prevent_close();
             tauri::async_runtime::spawn(close_viewer(window.clone()));
         }
+    }
+    // An attached chat and the main window move as one (ADR-0103).
+    match (window.label(), event) {
+        (windows::MAIN, WindowEvent::Moved(_) | WindowEvent::Resized(_))
+        | (windows::CHAT, WindowEvent::Resized(_)) => chat_dock::follow_main(window.app_handle()),
+        (windows::CHAT, WindowEvent::Moved(_)) => chat_dock::follow_chat(window.app_handle()),
+        _ => {}
     }
     // The page's own goodbye does not run when its window goes.
     if matches!(event, WindowEvent::Destroyed) && window.label() == windows::SETTINGS {
@@ -192,6 +202,10 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         updates::update_status,
         updates::update_install,
         overlay::overlay_now,
+        chat_dock::chat_window_prefs,
+        chat_dock::chat_window_set,
+        language::language_get,
+        language::language_set,
         overlay::overlay_prefs,
         overlay::overlay_set,
     ]
@@ -230,6 +244,8 @@ pub fn run() {
         ))
         .setup(move |app| {
             let dir = data_dir(app.path().app_data_dir());
+            // First: every text made from here on is in the user's language.
+            app.manage(language::Language::load(dir.as_ref().ok().cloned()));
             if let Ok(dir) = &dir {
                 eprintln!("[ourcamp] data: {}", dir.display());
                 if let Some(engine) = &for_levels {
@@ -238,10 +254,16 @@ pub fn run() {
                 hold_profile(app, dir);
             }
             app.manage(overlay::Overlay::load(dir.as_ref().ok().cloned()));
+            app.manage(chat_dock::ChatDock::load(dir.as_ref().ok().cloned()));
             let camps: CampsState = dir
                 .and_then(|dir| Camps::load(&dir).map_err(|e| e.to_string()))
                 .map(Arc::new)
-                .map_err(|e| format!("Папка данных приложения недоступна: {e}"));
+                .map_err(|e| {
+                    oc_i18n::trf!(
+                        "Папка данных приложения недоступна: {e}",
+                        "The app’s data folder is unavailable: {e}"
+                    )
+                });
             if let Err(reason) = &camps {
                 eprintln!("[ourcamp] {reason}");
             }
@@ -280,13 +302,38 @@ fn show_window(app: &tauri::AppHandle) {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
+    chat_dock::show_with_main(app);
+}
+
+/// The tray's menu, in the current language.
+fn tray_menu<R: tauri::Runtime, M: Manager<R>>(app: &M) -> tauri::Result<Menu<R>> {
+    let open = MenuItem::with_id(
+        app,
+        "open",
+        oc_i18n::tr!("Открыть", "Open"),
+        true,
+        None::<&str>,
+    )?;
+    let quit = MenuItem::with_id(
+        app,
+        "quit",
+        oc_i18n::tr!("Выйти из OurCamp", "Quit OurCamp"),
+        true,
+        None::<&str>,
+    )?;
+    Menu::with_items(app, &[&open, &quit])
+}
+
+/// The language changed: the tray's menu is made again.
+fn refresh_tray(app: &tauri::AppHandle) {
+    if let (Some(tray), Ok(menu)) = (app.tray_by_id("main"), tray_menu(app)) {
+        let _ = tray.set_menu(Some(menu));
+    }
 }
 
 /// The tray icon: a click opens the window, the menu also quits.
 fn tray(app: &tauri::App) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Открыть", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Выйти из OurCamp", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let menu = tray_menu(app)?;
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("OurCamp")
         .menu(&menu)

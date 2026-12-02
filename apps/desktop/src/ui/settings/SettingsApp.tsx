@@ -12,18 +12,27 @@ import { TauriCampApi } from "../../engine/tauri-camp-api.ts";
 import { isTauri } from "../../engine/tauri-engine.ts";
 import { TauriSoundApi } from "../../engine/tauri-sound-api.ts";
 import { AvatarPicker } from "../AvatarPicker.tsx";
+import { DemoChatWindowApi, TauriChatWindowApi, type ChatWindowApi } from "../../engine/chat-window-api.ts";
+import { ChatTab } from "./ChatTab.tsx";
+import { LanguageTab } from "./LanguageTab.tsx";
 import { NotificationsTab } from "./NotificationsTab.tsx";
 import { OverlayTab } from "./OverlayTab.tsx";
 import { DemoOverlayApi, TauriOverlayApi, type OverlayApi } from "../../engine/overlay-api.ts";
 import { SoundTab } from "./SoundTab.tsx";
+import { tr } from "@ourcamp/ui/i18n.ts";
 
-type Tab = "sound" | "notifications" | "overlay" | "profile";
+type Tab = "sound" | "notifications" | "overlay" | "chat" | "language" | "profile";
 
-const TABS: readonly { readonly id: Tab; readonly title: string; readonly icon: IconName }[] = [
-  { id: "sound", title: "Звук", icon: "headphones" },
-  { id: "notifications", title: "Уведомления", icon: "bell" },
-  { id: "overlay", title: "Оверлей", icon: "screen" },
-  { id: "profile", title: "Профиль", icon: "user" },
+/** Outside React: a language switch remounts the window (`LangRoot`), and the tab stays. */
+let openTab: Tab = "sound";
+
+const tabs = (): readonly { readonly id: Tab; readonly title: string; readonly icon: IconName }[] => [
+  { id: "sound", title: tr("Звук", "Sound"), icon: "headphones" },
+  { id: "notifications", title: tr("Уведомления", "Notifications"), icon: "bell" },
+  { id: "overlay", title: tr("Оверлей", "Overlay"), icon: "screen" },
+  { id: "chat", title: tr("Чат", "Chat"), icon: "chat" },
+  { id: "language", title: "Язык · Language", icon: "globe" },
+  { id: "profile", title: tr("Профиль", "Profile"), icon: "user" },
 ];
 
 function message(e: unknown): string {
@@ -74,10 +83,10 @@ function ProfileTab({ api }: { api: CampApi }) {
 
   return (
     <form className="settings-section" onSubmit={(e) => void save(e)}>
-      <h2 className="settings-section__title">Профиль</h2>
+      <h2 className="settings-section__title">{tr("Профиль", "Profile")}</h2>
       <AvatarPicker name={name} avatar={avatar} onChange={changeAvatar} />
       <label className="field__label" htmlFor="settings-name">
-        Как вас называть
+        {tr("Как вас называть", "Your name")}
       </label>
       <div className="settings-name">
         <div className="field settings-name__field">
@@ -91,7 +100,7 @@ function ProfileTab({ api }: { api: CampApi }) {
           />
         </div>
         <button type="submit" className="primary-button settings-name__save" disabled={!canSaveName(name, saved)}>
-          Сохранить
+          {tr("Сохранить", "Save")}
         </button>
       </div>
       {shown !== null && (
@@ -100,7 +109,10 @@ function ProfileTab({ api }: { api: CampApi }) {
         </p>
       )}
       <p className="settings-section__note">
-        Открытый сервер увидит новое имя и аватарку сразу, остальные — когда вы их откроете.
+        {tr(
+          "Открытый сервер увидит новое имя и аватарку сразу, остальные — когда вы их откроете.",
+          "The open server sees the new name and avatar right away, the others — when you open them.",
+        )}
       </p>
     </form>
   );
@@ -112,7 +124,12 @@ export function SettingsApp() {
   const api = useMemo<CampApi>(() => (isTauri() ? new TauriCampApi() : new DemoCampApi()), []);
   const sound = useMemo<SoundApi>(() => (isTauri() ? new TauriSoundApi() : new DemoSoundApi()), []);
   const overlay = useMemo<OverlayApi>(() => (isTauri() ? new TauriOverlayApi() : new DemoOverlayApi()), []);
-  const [tab, setTab] = useState<Tab>("sound");
+  const chatWindow = useMemo<ChatWindowApi>(() => (isTauri() ? new TauriChatWindowApi() : new DemoChatWindowApi()), []);
+  const [tab, setTabState] = useState<Tab>(openTab);
+  const setTab = (next: Tab) => {
+    openTab = next;
+    setTabState(next);
+  };
 
   const minimize = () => {
     if (isTauri()) void getCurrentWindow().minimize();
@@ -128,19 +145,19 @@ export function SettingsApp() {
         <span className="titlebar__brand titlebar__brand--chat" data-tauri-drag-region>
           <Icon name="gear" size={14} />
           <span className="titlebar__title" data-tauri-drag-region>
-            Настройки
+            {tr("Настройки", "Settings")}
           </span>
         </span>
-        <button type="button" className="titlebar__button" aria-label="Свернуть" onClick={minimize}>
+        <button type="button" className="titlebar__button" aria-label={tr("Свернуть", "Minimize")} onClick={minimize}>
           <Icon name="minimize" size={14} />
         </button>
-        <button type="button" className="titlebar__button titlebar__button--close" aria-label="Закрыть окно" onClick={close}>
+        <button type="button" className="titlebar__button titlebar__button--close" aria-label={tr("Закрыть окно", "Close window")} onClick={close}>
           <Icon name="close" size={14} />
         </button>
       </header>
       <div className="settings-app__main">
-        <nav className="settings-nav" aria-label="Разделы настроек">
-          {TABS.map((t) => (
+        <nav className="settings-nav" aria-label={tr("Разделы настроек", "Settings sections")}>
+          {tabs().map((t) => (
             <button
               key={t.id}
               type="button"
@@ -159,6 +176,8 @@ export function SettingsApp() {
           {tab === "sound" && <SoundTab api={sound} />}
           {tab === "notifications" && <NotificationsTab api={sound} />}
           {tab === "overlay" && <OverlayTab api={overlay} />}
+          {tab === "chat" && <ChatTab api={chatWindow} />}
+          {tab === "language" && <LanguageTab />}
         </main>
       </div>
     </div>

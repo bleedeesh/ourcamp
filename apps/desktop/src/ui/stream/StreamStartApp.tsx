@@ -20,6 +20,7 @@ import {
   type QualityOption,
   type StreamSource,
 } from "../../domain/stream-start.ts";
+import { tr } from "@ourcamp/ui/i18n.ts";
 
 /** The demo in a browser captures nothing: for the layout only. */
 const DEMO_SOURCES: StreamSource[] = [
@@ -168,13 +169,13 @@ export function StreamStartApp() {
         <span className="titlebar__brand titlebar__brand--chat" data-tauri-drag-region>
           <Icon name="screen" size={14} />
           <span className="titlebar__title" data-tauri-drag-region>
-            Начать стрим
+            {tr("Начать стрим", "Start a stream")}
           </span>
         </span>
-        <button type="button" className="titlebar__button" aria-label="Свернуть" onClick={minimize}>
+        <button type="button" className="titlebar__button" aria-label={tr("Свернуть", "Minimize")} onClick={minimize}>
           <Icon name="minimize" size={14} />
         </button>
-        <button type="button" className="titlebar__button titlebar__button--close" aria-label="Закрыть окно" onClick={closeWindow}>
+        <button type="button" className="titlebar__button titlebar__button--close" aria-label={tr("Закрыть окно", "Close window")} onClick={closeWindow}>
           <Icon name="close" size={14} />
         </button>
       </header>
@@ -184,16 +185,16 @@ export function StreamStartApp() {
           <div key={person.userId} className="start-live">
             <span className="live-badge">LIVE</span>
             <span className="start-live__who">
-              Сейчас в эфире: <b>{person.name}</b>
+              {tr("Сейчас в эфире:", "Live now:")} <b>{person.name}</b>
             </span>
             <button type="button" className="start-live__watch" onClick={() => void watch(person.userId, person.name)}>
-              Смотреть
+              {tr("Смотреть", "Watch")}
             </button>
           </div>
         ))}
 
-        <h2 className="start-app__heading">Что показать</h2>
-        {sources !== null && tiles.length === 0 && <p className="start-app__note">Нет экранов и окон, которые можно показать.</p>}
+        <h2 className="start-app__heading">{tr("Что показать", "What to show")}</h2>
+        {sources !== null && tiles.length === 0 && <p className="start-app__note">{tr("Нет экранов и окон, которые можно показать.", "No screens or windows to show.")}</p>}
         <div className="start-sources">
           {tiles.map((tile) => (
             <button
@@ -211,16 +212,16 @@ export function StreamStartApp() {
         </div>
 
         <div className="start-choices">
-          <Choice label="Качество" values={columnOf(qualities, "height")} value={height} text={(v) => `${v}p`} onChange={setHeight} />
-          <Choice label="Частота" values={columnOf(qualities, "fps")} value={fps} text={(v) => `${v} fps`} onChange={setFps} />
+          <Choice label={tr("Качество", "Quality")} values={columnOf(qualities, "height")} value={height} text={(v) => `${v}p`} onChange={setHeight} />
+          <Choice label={tr("Частота", "Frame rate")} values={columnOf(qualities, "fps")} value={fps} text={(v) => `${v} fps`} onChange={setFps} />
         </div>
 
         {bitrate > 0 && <p className="start-app__note">{uploadText(bitrate, channel.others)}</p>}
         {heavy !== null && <p className="start-app__note">{heavy}</p>}
 
-        <label className="start-sound" data-off={!soundWorks || undefined} title={soundWorks ? soundHint(pickedKind) : "Нужна Windows 10 версии 2004 или новее"}>
+        <label className="start-sound" data-off={!soundWorks || undefined} title={soundWorks ? soundHint(pickedKind) : tr("Нужна Windows 10 версии 2004 или новее", "Needs Windows 10 version 2004 or later")}>
           <input type="checkbox" checked={sound && soundWorks} disabled={!soundWorks} onChange={(e) => setSound(e.target.checked)} />
-          Транслировать звук
+          {tr("Транслировать звук", "Share sound")}
         </label>
 
         {error !== null && (
@@ -232,7 +233,7 @@ export function StreamStartApp() {
 
       <footer className="start-app__actions">
         <button type="button" className="wide-button start-app__cancel" onClick={closeWindow}>
-          Отмена
+          {tr("Отмена", "Cancel")}
         </button>
         <button
           type="button"
@@ -240,7 +241,7 @@ export function StreamStartApp() {
           aria-disabled={selected === null || starting || undefined}
           onClick={() => void start()}
         >
-          {starting ? "Начинаем…" : "Начать стрим"}
+          {starting ? tr("Начинаем…", "Starting…") : tr("Начать стрим", "Go live")}
         </button>
       </footer>
     </div>

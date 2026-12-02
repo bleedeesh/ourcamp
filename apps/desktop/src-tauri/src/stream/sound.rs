@@ -510,7 +510,8 @@ impl StreamSound {
     /// # Errors
     /// No such sound here, or the room refused the track; as text.
     pub async fn start(room: Arc<Room>, kind: SourceKind, id: u64) -> Result<Self, String> {
-        let target = Target::of(kind, id).ok_or("Окна больше нет")?;
+        let target =
+            Target::of(kind, id).ok_or(oc_i18n::tr!("Окна больше нет", "The window is gone"))?;
         let source = new_source();
         let capture = tauri::async_runtime::spawn_blocking({
             let source = source.clone();

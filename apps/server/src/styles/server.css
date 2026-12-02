@@ -65,6 +65,38 @@
   color: #fff;
 }
 
+/* The quick language switch (ADR-0104): two short pills before the window buttons. */
+.lang-switch {
+  display: flex;
+  gap: 2px;
+  margin-right: 6px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--surface);
+}
+
+.lang-switch__option {
+  min-width: 28px;
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.lang-switch__option:hover {
+  color: var(--text);
+}
+
+.lang-switch__option[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
 /* ---------- Status ---------- */
 
 .status {

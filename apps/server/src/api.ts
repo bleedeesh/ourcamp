@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { tr } from "@ourcamp/ui/i18n.ts";
 import { subscribe } from "@ourcamp/ui/tauri-events.ts";
 
 import type { AddressChoice, Reach } from "./address.ts";
@@ -257,7 +258,7 @@ export class DemoServerApi implements ServerApi {
 
   setAddress(choice: AddressChoice): Promise<void> {
     if (choice.kind === "custom" && !/^[a-z0-9.-]+$/i.test(choice.host.trim())) {
-      return Promise.reject(new Error("Введите домен (mycamp.duckdns.org) или IP (85.12.34.56)"));
+      return Promise.reject(new Error(tr("Введите домен (mycamp.duckdns.org) или IP (85.12.34.56)", "Enter a domain (mycamp.duckdns.org) or an IP (85.12.34.56)")));
     }
     const host =
       choice.kind === "custom"
@@ -312,7 +313,7 @@ export class DemoServerApi implements ServerApi {
 
   deleteChannel(id: string): Promise<void> {
     if (this.#status.channels.find((c) => c.id === id)?.afk) {
-      return Promise.reject(new Error("Канал AFK удалить нельзя — его можно только переименовать"));
+      return Promise.reject(new Error(tr("Канал AFK удалить нельзя — его можно только переименовать", "The AFK channel can’t be deleted — only renamed")));
     }
     return this.#change({ ...this.#status, channels: this.#status.channels.filter((c) => c.id !== id) });
   }
@@ -328,7 +329,7 @@ export class DemoServerApi implements ServerApi {
 
   moveMember(userId: string, channelId: string): Promise<void> {
     const channel = this.#status.channels.find((c) => c.id === channelId);
-    if (channel?.kind !== "voice") return Promise.reject(new Error("Перенести можно только в голосовой канал"));
+    if (channel?.kind !== "voice") return Promise.reject(new Error(tr("Перенести можно только в голосовой канал", "Members can only be moved to a voice channel")));
     const members = this.#status.members.map((m) =>
       m.userId === userId ? { ...m, campfire: channel.name, campfireId: channel.id } : m,
     );

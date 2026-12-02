@@ -10,6 +10,7 @@ import { useCamps, useCampsController } from "./camps-context.tsx";
 import { useVoice, useVoiceController } from "./voice-context.tsx";
 import { Icon } from "@ourcamp/ui/Icon.tsx";
 import { UpdateBar } from "@ourcamp/ui/UpdateBar.tsx";
+import { tr } from "@ourcamp/ui/i18n.ts";
 
 export function App() {
   const view = useCamps((s) => s.view);
@@ -63,7 +64,7 @@ function Toast({ text, info = false, onClose }: { text: string; info?: boolean; 
   return (
     <div className={info ? "toast toast--info" : "toast"} role={info ? "status" : "alert"}>
       <span>{text}</span>
-      <button type="button" className="toast__close" aria-label="Закрыть" onClick={onClose}>
+      <button type="button" className="toast__close" aria-label={tr("Закрыть", "Close")} onClick={onClose}>
         <Icon name="close" size={14} />
       </button>
     </div>

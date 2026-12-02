@@ -1,3 +1,4 @@
+import { plural, tr } from "@ourcamp/ui/i18n.ts";
 import type { CampState } from "../engine/camp-api.ts";
 import type { UserId } from "./types.ts";
 
@@ -29,8 +30,8 @@ export function sourceTiles(sources: readonly StreamSource[]): SourceTile[] {
   const screens = sources.filter((s) => s.kind === "screen");
   const windows = sources.filter((s) => s.kind === "window" && s.title.trim() !== "");
   return [
-    ...screens.map((source, i) => ({ key: `screen:${source.id}`, source, label: `Весь экран ${i + 1}` })),
-    ...windows.map((source) => ({ key: `window:${source.id}`, source, label: `Окно: ${source.title.trim()}` })),
+    ...screens.map((source, i) => ({ key: `screen:${source.id}`, source, label: `${tr("Весь экран", "Entire screen")} ${i + 1}` })),
+    ...windows.map((source) => ({ key: `window:${source.id}`, source, label: `${tr("Окно", "Window")}: ${source.title.trim()}` })),
   ];
 }
 
@@ -76,9 +77,10 @@ export function channelNow(state: CampState | null, selfId: UserId): ChannelNow 
   };
 }
 
-/** "2,5" and "10": Мбит/с the Russian way. */
+/** "2,5" and "10": Мбит/с the Russian way; "2.5" in English. */
 export function mbitText(bitsPerSecond: number): string {
-  return String(bitsPerSecond / 1_000_000).replace(".", ",");
+  const text = String(bitsPerSecond / 1_000_000);
+  return tr(text.replace(".", ","), text);
 }
 
 /**
@@ -86,19 +88,38 @@ export function mbitText(bitsPerSecond: number): string {
  * each viewer directly, over their own uplink (ADR-0081). `others` is everyone who may watch.
  */
 export function uploadText(bitsPerSecond: number, others: number): string {
-  const each = `Стрим идёт с вашего компьютера каждому зрителю напрямую, до ${mbitText(bitsPerSecond)} Мбит/с.`;
-  if (others === 0) return `${each} Это ваш исходящий канал, сервер его не несёт.`;
-  const one = others % 10 === 1 && others % 100 !== 11;
+  const rate = mbitText(bitsPerSecond);
+  const each = tr(
+    `Стрим идёт с вашего компьютера каждому зрителю напрямую, до ${rate} Мбит/с.`,
+    `The stream goes from your computer straight to each viewer, up to ${rate} Mbit/s.`,
+  );
+  if (others === 0) {
+    return `${each} ${tr("Это ваш исходящий канал, сервер его не несёт.", "That’s your upload, the server doesn’t carry it.")}`;
+  }
   const total = mbitText(bitsPerSecond * others);
-  return `${each} При ${others} ${one ? "зрителе" : "зрителях"} это до ${total} Мбит/с вашего исходящего канала; если его мало, зрителям придёт облегчённая картинка.`;
+  const viewers = plural(others, ["зрителе", "зрителях", "зрителях"], ["viewer", "viewers"]);
+  return `${each} ${tr(
+    `При ${others} ${viewers} это до ${total} Мбит/с вашего исходящего канала; если его мало, зрителям придёт облегчённая картинка.`,
+    `With ${others} ${viewers} that’s up to ${total} Mbit/s of your upload; if it’s not enough, viewers get a lighter picture.`,
+  )}`;
 }
 
 /** Whose sound goes out with a source (ADR-0055). */
 export function soundHint(kind: StreamSource["kind"]): string {
-  return kind === "screen" ? "Звук всего компьютера, кроме голосов в OurCamp" : "Звук всего приложения: у браузера — всех его окон и вкладок";
+  return kind === "screen"
+    ? tr("Звук всего компьютера, кроме голосов в OurCamp", "Sound of the whole computer, except voices in OurCamp")
+    : tr(
+        "Звук всего приложения: у браузера — всех его окон и вкладок",
+        "Sound of the whole app: for a browser, all its windows and tabs",
+      );
 }
 
 /** 1440p is measured on a fast video card only (ADR-0054): the streamer should know. */
 export function heavyText(height: number): string | null {
-  return height >= 1440 ? "1440p нагружает компьютер сильнее: на слабом частота кадров у зрителей упадёт." : null;
+  return height >= 1440
+    ? tr(
+        "1440p нагружает компьютер сильнее: на слабом частота кадров у зрителей упадёт.",
+        "1440p is harder on the computer: on a weak one, viewers’ frame rate will drop.",
+      )
+    : null;
 }

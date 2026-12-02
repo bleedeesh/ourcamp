@@ -81,17 +81,23 @@ struct SavedCamp {
 
 impl SavedCamp {
     fn client(&self) -> Result<CampClient, CampError> {
-        let host: Host = self
-            .host
-            .parse()
-            .map_err(|_| format!("Сохранённый адрес сервера повреждён: {}", self.host))?;
+        let host: Host = self.host.parse().map_err(|_| {
+            oc_i18n::trf!(
+                "Сохранённый адрес сервера повреждён: {}",
+                "The saved server address is damaged: {}",
+                self.host
+            )
+        })?;
         let trust = if self.by_name {
             Trust::of(None)
         } else {
-            let fingerprint: Fingerprint = self
-                .id
-                .parse()
-                .map_err(|_| "Сохранённый отпечаток сервера повреждён".to_owned())?;
+            let fingerprint: Fingerprint = self.id.parse().map_err(|_| {
+                oc_i18n::tr!(
+                    "Сохранённый отпечаток сервера повреждён",
+                    "The saved server fingerprint is damaged"
+                )
+                .to_owned()
+            })?;
             Trust::Pin(fingerprint)
         };
         Ok(CampClient::at(&host, self.port, trust))
@@ -265,8 +271,12 @@ impl Camps {
     fn update(&self, change: impl FnOnce(&mut Saved)) -> Result<(), CampError> {
         let mut saved = self.lock();
         change(&mut saved);
-        write_atomically(&self.file, &saved)
-            .map_err(|e| format!("Не удалось сохранить список серверов: {e}"))
+        write_atomically(&self.file, &saved).map_err(|e| {
+            oc_i18n::trf!(
+                "Не удалось сохранить список серверов: {e}",
+                "Couldn’t save the server list: {e}"
+            )
+        })
     }
 
     fn camp(&self, id: &str) -> Result<SavedCamp, CampError> {
@@ -275,7 +285,13 @@ impl Camps {
             .iter()
             .find(|c| c.id == id)
             .cloned()
-            .ok_or_else(|| "Этот сервер больше не в списке".to_owned())
+            .ok_or_else(|| {
+                oc_i18n::tr!(
+                    "Этот сервер больше не в списке",
+                    "This server is no longer in the list"
+                )
+                .to_owned()
+            })
     }
 
     /// This device's user id (same in every camp).
@@ -322,7 +338,9 @@ impl Camps {
             });
         };
         let status = client.invite(token.as_str()).await.map_err(|e| match e {
-            ClientError::Api(ErrorCode::NotFound) => "Приглашение недействительно".to_owned(),
+            ClientError::Api(ErrorCode::NotFound) => {
+                oc_i18n::tr!("Приглашение недействительно", "The invite is not valid").to_owned()
+            }
             other => describe(other),
         })?;
         Ok(CampPreview {
@@ -340,7 +358,7 @@ impl Camps {
     pub async fn join(&self, link: &str, name: &str) -> Result<OpenCamp, CampError> {
         let name = name.trim();
         if name.is_empty() {
-            return Err("Введите, как вас называть".into());
+            return Err(oc_i18n::tr!("Введите, как вас называть", "Enter what to call you").into());
         }
         let link = parse_link(link)?;
         let client = client_for(&link);
@@ -350,7 +368,11 @@ impl Camps {
             .map_err(|e| match e {
                 // An open camp's address, but the camp closed meanwhile.
                 ClientError::Api(ErrorCode::InviteRequired) if link.token().is_none() => {
-                    "Сервер больше не открытый — попросите ссылку-приглашение".to_owned()
+                    oc_i18n::tr!(
+                        "Сервер больше не открытый — попросите ссылку-приглашение",
+                        "The server is no longer open — ask for an invite link"
+                    )
+                    .to_owned()
                 }
                 other => describe(other),
             })?;
@@ -432,8 +454,12 @@ impl Camps {
     /// # Errors
     /// A name no camp would take, or the file cannot be written.
     pub async fn set_name(&self, name: &str) -> Result<(), CampError> {
-        let name = oc_proto::clean_name(name)
-            .ok_or_else(|| format!("Имя — от 1 до {MAX_NAME_CHARS} символов"))?;
+        let name = oc_proto::clean_name(name).ok_or_else(|| {
+            oc_i18n::trf!(
+                "Имя — от 1 до {MAX_NAME_CHARS} символов",
+                "A name is 1 to {MAX_NAME_CHARS} characters"
+            )
+        })?;
         self.update(|saved| saved.display_name = name)?;
         let current = self.lock().current.clone();
         if let Some(id) = current {
@@ -505,17 +531,31 @@ impl Camps {
         match picture {
             Some(bytes) => {
                 if bytes.len() > MAX_AVATAR_BYTES || AvatarFormat::sniff(&bytes).is_none() {
-                    return Err("Аватарка — картинка PNG или WebP до 96 КБ".into());
+                    return Err(oc_i18n::tr!(
+                        "Аватарка — картинка PNG или WebP до 96 КБ",
+                        "An avatar is a PNG or WebP picture up to 96 KB"
+                    )
+                    .into());
                 }
                 let tmp = path.with_extension("tmp");
                 fs::write(&tmp, &bytes)
                     .and_then(|()| fs::rename(&tmp, &path))
-                    .map_err(|e| format!("Не удалось сохранить аватарку: {e}"))?;
+                    .map_err(|e| {
+                        oc_i18n::trf!(
+                            "Не удалось сохранить аватарку: {e}",
+                            "Couldn’t save the avatar: {e}"
+                        )
+                    })?;
             }
             None => match fs::remove_file(&path) {
                 Ok(()) => {}
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(format!("Не удалось убрать аватарку: {e}")),
+                Err(e) => {
+                    return Err(oc_i18n::trf!(
+                        "Не удалось убрать аватарку: {e}",
+                        "Couldn’t remove the avatar: {e}"
+                    ))
+                }
             },
         }
         let current = self.lock().current.clone();
@@ -572,7 +612,7 @@ impl Camps {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         {
-            return Err("Неверное имя аватарки".into());
+            return Err(oc_i18n::tr!("Неверное имя аватарки", "Wrong avatar name").into());
         }
         let cached = self.dir.join(AVATAR_CACHE).join(hash);
         if let Ok(bytes) = fs::read(&cached) {
@@ -591,7 +631,11 @@ impl Camps {
         }
         .map_err(describe)?;
         if AvatarFormat::sniff(&bytes).is_none() {
-            return Err("Сервер прислал не картинку".into());
+            return Err(oc_i18n::tr!(
+                "Сервер прислал не картинку",
+                "The server sent something that isn’t a picture"
+            )
+            .into());
         }
         // Kept under its own hash: if it changed meanwhile, the next snapshot names it.
         let file = self.dir.join(AVATAR_CACHE).join(avatar_hash(&bytes));
@@ -698,10 +742,16 @@ impl Camps {
             other => other,
         }
         .map_err(|e| match e {
-            ClientError::Api(ErrorCode::NotFound) => "Этого участника или канала уже нет".into(),
-            ClientError::Api(ErrorCode::BadRequest) => {
-                "Перенести можно только в голосовой канал".into()
-            }
+            ClientError::Api(ErrorCode::NotFound) => oc_i18n::tr!(
+                "Этого участника или канала уже нет",
+                "This member or channel no longer exists"
+            )
+            .into(),
+            ClientError::Api(ErrorCode::BadRequest) => oc_i18n::tr!(
+                "Перенести можно только в голосовой канал",
+                "You can move people only to a voice channel"
+            )
+            .into(),
             other => describe(other),
         })
     }
@@ -776,7 +826,11 @@ impl Camps {
             other => other,
         }
         .map_err(|e| match e {
-            ClientError::Api(ErrorCode::Forbidden) => "Удалять каналы может только админ".into(),
+            ClientError::Api(ErrorCode::Forbidden) => oc_i18n::tr!(
+                "Удалять каналы может только админ",
+                "Only an admin can delete channels"
+            )
+            .into(),
             other => channel_error(other),
         })
     }
@@ -829,11 +883,10 @@ impl Camps {
     /// # Errors
     /// No place left (with the limit when known), no open camp, unreachable camp.
     pub async fn take_stream_place(&self) -> Result<(), CampError> {
-        let id = self
-            .lock()
-            .current
-            .clone()
-            .ok_or("Сначала зайдите на сервер")?;
+        let id = self.lock().current.clone().ok_or(oc_i18n::tr!(
+            "Сначала зайдите на сервер",
+            "Join a server first"
+        ))?;
         let camp = self.camp(&id)?;
         let client = camp.client()?;
         let answer = match client.take_stream_place(&camp.session()).await {
@@ -1102,18 +1155,25 @@ fn camp_id(link: &Link) -> String {
 }
 
 fn parse_link(link: &str) -> Result<Link, CampError> {
+    use oc_i18n::tr;
     link.parse().map_err(|e: InviteError| {
         match e {
-            InviteError::NotAnInvite => "Это не ссылка OurCamp — она начинается с ourcamp://",
-            InviteError::InvalidHost | InviteError::InvalidPort => {
-                "В ссылке неверный адрес сервера"
-            }
-            InviteError::InvalidPath | InviteError::InvalidToken => {
-                "Ссылка повреждена — попросите прислать её заново"
-            }
-            InviteError::MissingFingerprint | InviteError::InvalidFingerprint => {
-                "В ссылке нет отпечатка сервера (он нужен для IP-адреса) — попросите прислать её заново"
-            }
+            InviteError::NotAnInvite => tr!(
+                "Это не ссылка OurCamp — она начинается с ourcamp://",
+                "This isn’t an OurCamp link — those start with ourcamp://"
+            ),
+            InviteError::InvalidHost | InviteError::InvalidPort => tr!(
+                "В ссылке неверный адрес сервера",
+                "The server address in the link is wrong"
+            ),
+            InviteError::InvalidPath | InviteError::InvalidToken => tr!(
+                "Ссылка повреждена — попросите прислать её заново",
+                "The link is damaged — ask for it again"
+            ),
+            InviteError::MissingFingerprint | InviteError::InvalidFingerprint => tr!(
+                "В ссылке нет отпечатка сервера (он нужен для IP-адреса) — попросите прислать её заново",
+                "The link has no server fingerprint (an IP address needs one) — ask for it again"
+            ),
         }
         .to_owned()
     })
@@ -1121,23 +1181,34 @@ fn parse_link(link: &str) -> Result<Link, CampError> {
 
 /// What a person can do about the camp's certificate.
 fn certificate_problem(problem: CertificateProblem) -> CampError {
+    use oc_i18n::tr;
     match problem {
-        CertificateProblem::NotPinned => {
+        CertificateProblem::NotPinned => tr!(
             "Сертификат сервера не совпадает со ссылкой: это может быть подмена, или сервер \
-             переустановлен — попросите новую ссылку"
-        }
-        CertificateProblem::Expired => {
-            "У сертификата сервера истёк срок — владельцу нужно его обновить"
-        }
-        CertificateProblem::WrongName => {
+             переустановлен — попросите новую ссылку",
+            "The server’s certificate doesn’t match the link: it may be a fake, or the server \
+             was reinstalled — ask for a new link"
+        ),
+        CertificateProblem::Expired => tr!(
+            "У сертификата сервера истёк срок — владельцу нужно его обновить",
+            "The server’s certificate has expired — the owner needs to renew it"
+        ),
+        CertificateProblem::WrongName => tr!(
             "Сертификат сервера выдан для другого адреса: это может быть подмена, или сервер \
-             настроен с ошибкой"
-        }
-        CertificateProblem::UnknownIssuer => {
+             настроен с ошибкой",
+            "The server’s certificate is for a different address: it may be a fake, or the \
+             server is misconfigured"
+        ),
+        CertificateProblem::UnknownIssuer => tr!(
             "Сертификат сервера не подтверждён удостоверяющим центром: это может быть подмена — \
-             или попросите ссылку с отпечатком"
-        }
-        CertificateProblem::Other => "Сертификат сервера не прошёл проверку",
+             или попросите ссылку с отпечатком",
+            "The server’s certificate isn’t backed by a certificate authority: it may be a fake — \
+             or ask for a link with a fingerprint"
+        ),
+        CertificateProblem::Other => tr!(
+            "Сертификат сервера не прошёл проверку",
+            "The server’s certificate failed the check"
+        ),
     }
     .into()
 }
@@ -1145,74 +1216,133 @@ fn certificate_problem(problem: CertificateProblem) -> CampError {
 /// A client error as a sentence for the UI.
 /// Kick and silence refusals: rights here are about rank, not just role (ADR-0033).
 fn moderation_error(e: ClientError) -> CampError {
+    use oc_i18n::tr;
     match e {
-        ClientError::Api(ErrorCode::Forbidden) => {
-            "Это может только тот, у кого роль выше: модератор — для участников, админ — для модераторов"
-                .into()
-        }
-        ClientError::Api(ErrorCode::NotFound) => "Этого участника на сервере уже нет".into(),
+        ClientError::Api(ErrorCode::Forbidden) => tr!(
+            "Это может только тот, у кого роль выше: модератор — для участников, админ — для модераторов",
+            "Only someone with a higher role can do this: a moderator for members, an admin for moderators"
+        )
+        .into(),
+        ClientError::Api(ErrorCode::NotFound) => tr!(
+            "Этого участника на сервере уже нет",
+            "This member is no longer on the server"
+        )
+        .into(),
         other => describe(other),
     }
 }
 
 /// Why a stream did not start: the server is full (ADR-0091).
 fn no_stream_place(limit: Option<u32>) -> CampError {
+    use oc_i18n::{tr, trf};
     match limit {
-        Some(1) => "На сервере уже идёт стрим — хозяин сервера разрешил только один сразу".into(),
+        Some(1) => tr!(
+            "На сервере уже идёт стрим — хозяин сервера разрешил только один сразу",
+            "A stream is already on — the server’s owner allows only one at a time"
+        )
+        .into(),
         Some(limit) => {
-            let word = match (limit % 10, limit % 100) {
-                (_, 11..=14) => "стримов",
-                (1, _) => "стрим",
-                (2..=4, _) => "стрима",
-                _ => "стримов",
-            };
-            format!("На сервере уже {limit} {word} — больше хозяин сервера не разрешил")
+            let word = oc_i18n::plural(
+                u64::from(limit),
+                ["стрим", "стрима", "стримов"],
+                ["stream", "streams"],
+            );
+            trf!(
+                "На сервере уже {limit} {word} — больше хозяин сервера не разрешил",
+                "The server already has {limit} {word} — its owner allows no more"
+            )
         }
-        None => "На сервере уже столько стримов, сколько разрешил его хозяин".into(),
+        None => tr!(
+            "На сервере уже столько стримов, сколько разрешил его хозяин",
+            "The server already has as many streams as its owner allows"
+        )
+        .into(),
     }
 }
 
 /// What went wrong with a change of a channel (ADR-0098).
 fn channel_error(e: ClientError) -> CampError {
+    use oc_i18n::tr;
     match e {
-        ClientError::Api(ErrorCode::NotFound) => "Этого канала уже нет".into(),
-        ClientError::Api(ErrorCode::BadRequest) => "Имя канала — от 1 до 32 символов".into(),
-        ClientError::Api(ErrorCode::Forbidden) => {
-            "Каналы меняют только модераторы и админы, а AFK-канал не закрывается".into()
+        ClientError::Api(ErrorCode::NotFound) => {
+            tr!("Этого канала уже нет", "This channel no longer exists").into()
         }
+        ClientError::Api(ErrorCode::BadRequest) => tr!(
+            "Имя канала — от 1 до 32 символов",
+            "A channel name is 1 to 32 characters"
+        )
+        .into(),
+        ClientError::Api(ErrorCode::Forbidden) => tr!(
+            "Каналы меняют только модераторы и админы, а AFK-канал не закрывается",
+            "Only moderators and admins change channels, and the AFK channel can’t be locked"
+        )
+        .into(),
         other => describe(other),
     }
 }
 
 fn describe(e: ClientError) -> CampError {
+    use oc_i18n::{tr, trf};
     if let Some(problem) = e.certificate_problem() {
         return certificate_problem(problem);
     }
     match e {
-        ClientError::Io(e) => format!("Сервер недоступен: {e}"),
+        ClientError::Io(e) => trf!("Сервер недоступен: {e}", "The server can’t be reached: {e}"),
         ClientError::Api(code) => match code {
-            ErrorCode::InviteRequired => "Для первого входа нужна ссылка-приглашение",
-            ErrorCode::InviteInvalid => "Приглашение недействительно",
-            ErrorCode::Forbidden => "Для этого нужны права админа или модератора",
-            ErrorCode::BadSignature | ErrorCode::NonceInvalid => {
-                "Не удалось подтвердить устройство — попробуйте ещё раз"
+            ErrorCode::InviteRequired => tr!(
+                "Для первого входа нужна ссылка-приглашение",
+                "The first time, you need an invite link"
+            ),
+            ErrorCode::InviteInvalid => {
+                tr!("Приглашение недействительно", "The invite is not valid")
             }
-            ErrorCode::Unauthorized => "Сессия на сервере истекла",
-            ErrorCode::NotFound => "Такого канала на сервере нет",
-            ErrorCode::NotInVoice => "Участник уже вышел из голосового канала",
-            ErrorCode::Silenced => "Вам запрещено говорить и писать на этом сервере",
-            ErrorCode::TooFast => "Слишком быстро — подождите пару секунд",
-            ErrorCode::TooManyStreams => {
-                "На сервере уже столько стримов, сколько разрешил его хозяин"
-            }
-            ErrorCode::ChannelClosed => {
-                "Канал закрыт: войти можно, только если перенесёт модератор или админ"
-            }
-            ErrorCode::BadRequest => "Сервер не принял данные — проверьте имя (до 32 символов)",
-            ErrorCode::Internal => "Ошибка на сервере",
+            ErrorCode::Forbidden => tr!(
+                "Для этого нужны права админа или модератора",
+                "This needs an admin or a moderator"
+            ),
+            ErrorCode::BadSignature | ErrorCode::NonceInvalid => tr!(
+                "Не удалось подтвердить устройство — попробуйте ещё раз",
+                "Couldn’t verify this device — try again"
+            ),
+            ErrorCode::Unauthorized => tr!(
+                "Сессия на сервере истекла",
+                "Your session on the server has expired"
+            ),
+            ErrorCode::NotFound => tr!(
+                "Такого канала на сервере нет",
+                "There’s no such channel on the server"
+            ),
+            ErrorCode::NotInVoice => tr!(
+                "Участник уже вышел из голосового канала",
+                "The member has already left the voice channel"
+            ),
+            ErrorCode::Silenced => tr!(
+                "Вам запрещено говорить и писать на этом сервере",
+                "You’re silenced on this server: no talking or writing"
+            ),
+            ErrorCode::TooFast => tr!(
+                "Слишком быстро — подождите пару секунд",
+                "Too fast — wait a couple of seconds"
+            ),
+            ErrorCode::TooManyStreams => tr!(
+                "На сервере уже столько стримов, сколько разрешил его хозяин",
+                "The server already has as many streams as its owner allows"
+            ),
+            ErrorCode::ChannelClosed => tr!(
+                "Канал закрыт: войти можно, только если перенесёт модератор или админ",
+                "The channel is locked: you can get in only if a moderator or an admin moves you"
+            ),
+            ErrorCode::BadRequest => tr!(
+                "Сервер не принял данные — проверьте имя (до 32 символов)",
+                "The server didn’t accept that — check the name (up to 32 characters)"
+            ),
+            ErrorCode::Internal => tr!("Ошибка на сервере", "Something went wrong on the server"),
         }
         .into(),
-        ClientError::Protocol(m) => format!("Сервер ответил непонятно: {m}"),
+        ClientError::Protocol(m) => trf!(
+            "Сервер ответил непонятно: {m}",
+            "The server gave a strange answer: {m}"
+        ),
     }
 }
 

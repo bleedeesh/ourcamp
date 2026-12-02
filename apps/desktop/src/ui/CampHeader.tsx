@@ -3,15 +3,21 @@ import { campShort } from "../domain/camps.ts";
 import { avatarColor } from "../domain/roster.ts";
 import type { Role } from "../domain/types.ts";
 import { Icon } from "@ourcamp/ui/Icon.tsx";
+import { tr } from "@ourcamp/ui/i18n.ts";
 import { useCamps, useCampsController } from "./camps-context.tsx";
 import { useVoice } from "./voice-context.tsx";
 
 /** Your role in a camp, under its name in the switcher. */
-const ROLE_LABEL: Record<Role, string> = {
-  admin: "Вы админ",
-  moderator: "Вы модератор",
-  member: "Участник",
-};
+function roleLabel(role: Role): string {
+  switch (role) {
+    case "admin":
+      return tr("Вы админ", "You’re an admin");
+    case "moderator":
+      return tr("Вы модератор", "You’re a moderator");
+    case "member":
+      return tr("Участник", "Member");
+  }
+}
 
 export function CampHeader() {
   const campsCtl = useCampsController();
@@ -34,8 +40,8 @@ export function CampHeader() {
           <span className="camp-switcher__name">{camp.name}</span>
           {/* The client keeps trying on its own (`Camps::follow`): say so, nothing to press (ADR-0086). */}
           {offline && (
-            <span className="camp-switcher__offline" title="Нет связи с сервером — переподключаемся сами">
-              нет связи, переподключаемся…
+            <span className="camp-switcher__offline" title={tr("Нет связи с сервером — переподключаемся сами", "Can’t reach the server — reconnecting on our own")}>
+              {tr("нет связи, переподключаемся…", "no connection, reconnecting…")}
             </span>
           )}
         </span>
@@ -77,15 +83,20 @@ function CampMenu() {
     return (
       <div ref={ref} className="camp-menu camp-menu--confirm" role="alertdialog" aria-labelledby="leave-title">
         <p id="leave-title" className="camp-menu__question">
-          Покинуть сервер «{name}»?
+          {tr(`Покинуть сервер «${name}»?`, `Leave the server “${name}”?`)}
         </p>
-        <p className="camp-menu__hint">Он пропадёт из списка, а вернуться можно будет только по новому приглашению.</p>
+        <p className="camp-menu__hint">
+          {tr(
+            "Он пропадёт из списка, а вернуться можно будет только по новому приглашению.",
+            "It will disappear from the list, and you can only come back with a new invite.",
+          )}
+        </p>
         <div className="camp-menu__actions">
           <button type="button" className="wide-button" onClick={() => campsCtl.cancelLeave()}>
-            Отмена
+            {tr("Отмена", "Cancel")}
           </button>
           <button type="button" className="wide-button wide-button--danger" onClick={() => void campsCtl.leave()}>
-            Покинуть
+            {tr("Покинуть", "Leave")}
           </button>
         </div>
       </div>
@@ -93,7 +104,7 @@ function CampMenu() {
   }
 
   return (
-    <div ref={ref} className="camp-menu" role="menu" aria-label="Серверы">
+    <div ref={ref} className="camp-menu" role="menu" aria-label={tr("Серверы", "Servers")}>
       {camps.map((c) => (
         <button
           key={c.id}
@@ -108,7 +119,7 @@ function CampMenu() {
           </span>
           <span className="camp-menu__text">
             <span className="camp-menu__name">{c.name}</span>
-            <span className="camp-menu__sub">{ROLE_LABEL[c.role]}</span>
+            <span className="camp-menu__sub">{roleLabel(c.role)}</span>
           </span>
           {c.id === currentId && <Icon name="check" size={18} className="camp-menu__check" />}
         </button>
@@ -116,20 +127,20 @@ function CampMenu() {
       <span className="camp-menu__sep" role="separator" />
       <button type="button" role="menuitem" className="menu-button" onClick={() => void campsCtl.copyInvite()}>
         <Icon name="copy" size={18} />
-        Скопировать приглашение
+        {tr("Скопировать приглашение", "Copy invite")}
       </button>
       <button type="button" role="menuitem" className="menu-button" onClick={() => campsCtl.openJoin()}>
         <Icon name="link" size={18} />
-        Войти по ссылке
+        {tr("Войти по ссылке", "Join by link")}
       </button>
-      <button type="button" role="menuitem" className="menu-button" aria-disabled="true" title="Скоро: окно сервера">
+      <button type="button" role="menuitem" className="menu-button" onClick={() => void campsCtl.openServerPage()}>
         <Icon name="plus" size={18} />
-        Создать свой сервер
+        {tr("Создать свой сервер", "Create your own server")}
       </button>
       <span className="camp-menu__sep" role="separator" />
       <button type="button" role="menuitem" className="menu-button" data-danger onClick={() => campsCtl.askLeave()}>
         <Icon name="leave" size={18} />
-        Покинуть сервер
+        {tr("Покинуть сервер", "Leave the server")}
       </button>
     </div>
   );

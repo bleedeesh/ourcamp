@@ -1,3 +1,4 @@
+import { plural, tr } from "@ourcamp/ui/i18n.ts";
 import type { CampState } from "../engine/camp-api.ts";
 import { avatarColor } from "./roster.ts";
 import type { AvatarPerson, UserId } from "./types.ts";
@@ -46,7 +47,7 @@ export function watcherGroup(
   // With one more than fits, the last face would only become "+1": show it instead.
   const shown = watchers.length > WATCHER_FACES ? WATCHER_FACES - 1 : watchers.length;
   return {
-    faces: watchers.slice(0, shown).map((id) => streamerOf(state, id, "Участник")),
+    faces: watchers.slice(0, shown).map((id) => streamerOf(state, id, tr("Участник", "Member"))),
     more: watchers.length - shown,
   };
 }
@@ -55,19 +56,18 @@ export function watcherGroup(
 export function qualityText(status: ViewStatus): string {
   if (!status.live || status.height === 0) return "";
   const numbers = `${status.height}p · ${status.fps} fps`;
-  return status.reduced ? `${numbers} · слабый канал` : numbers;
+  return status.reduced ? `${numbers} · ${tr("слабый канал", "weak connection")}` : numbers;
 }
 
-/** "1 смотрит", "2 смотрят", "21 смотрит": the verb agrees with the number. */
+/** "1 смотрит", "2 смотрят", "21 смотрит": the verb agrees with the number; "3 watching". */
 export function viewersText(viewers: number): string {
-  const one = viewers % 10 === 1 && viewers % 100 !== 11;
-  return `${viewers} ${one ? "смотрит" : "смотрят"}`;
+  return `${viewers} ${plural(viewers, ["смотрит", "смотрят", "смотрят"], ["watching", "watching"])}`;
 }
 
 /** What the page shows in the picture's place while there is no picture. */
 export function waitingText(status: ViewStatus, seen: boolean): string {
   if (status.live) return "";
-  return seen ? "Стрим закончился" : "Подключаемся к стриму…";
+  return seen ? tr("Стрим закончился", "The stream has ended") : tr("Подключаемся к стриму…", "Connecting to the stream…");
 }
 
 /** What the volume of streams starts at, as in the mockup. */

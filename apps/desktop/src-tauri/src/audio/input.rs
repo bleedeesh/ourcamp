@@ -35,9 +35,17 @@ pub enum InputError {
 impl fmt::Display for InputError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NoDevice => f.write_str("микрофон не найден"),
-            Self::UnsupportedFormat => f.write_str("микрофон работает в неподдерживаемом формате"),
-            Self::Backend(msg) => write!(f, "ошибка микрофона: {msg}"),
+            Self::NoDevice => {
+                f.write_str(oc_i18n::tr!("микрофон не найден", "no microphone found"))
+            }
+            Self::UnsupportedFormat => f.write_str(oc_i18n::tr!(
+                "микрофон работает в неподдерживаемом формате",
+                "the microphone uses an unsupported format"
+            )),
+            Self::Backend(msg) => f.write_str(&oc_i18n::trf!(
+                "ошибка микрофона: {msg}",
+                "microphone error: {msg}"
+            )),
         }
     }
 }

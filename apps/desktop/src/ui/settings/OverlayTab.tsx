@@ -3,12 +3,13 @@ import { Select } from "@ourcamp/ui/Select.tsx";
 import type { Corner, OverlayPrefs } from "../../domain/overlay.ts";
 import type { OverlayApi } from "../../engine/overlay-api.ts";
 import { Switch } from "./SoundTab.tsx";
+import { tr } from "@ourcamp/ui/i18n.ts";
 
-const CORNERS: readonly { readonly value: Corner; readonly label: string }[] = [
-  { value: "topLeft", label: "Слева сверху" },
-  { value: "topRight", label: "Справа сверху" },
-  { value: "bottomLeft", label: "Слева снизу" },
-  { value: "bottomRight", label: "Справа снизу" },
+const corners = (): readonly { readonly value: Corner; readonly label: string }[] => [
+  { value: "topLeft", label: tr("Слева сверху", "Top left") },
+  { value: "topRight", label: tr("Справа сверху", "Top right") },
+  { value: "bottomLeft", label: tr("Слева снизу", "Bottom left") },
+  { value: "bottomRight", label: tr("Справа снизу", "Bottom right") },
 ];
 
 function message(e: unknown): string {
@@ -32,21 +33,21 @@ export function OverlayTab({ api }: { api: OverlayApi }) {
 
   return (
     <section className="settings-section">
-      <h2 className="settings-section__title">Оверлей</h2>
+      <h2 className="settings-section__title">{tr("Оверлей", "Overlay")}</h2>
       {prefs && (
         <>
-          <Switch name="Показывать оверлей" on={prefs.enabled} onChange={(enabled) => change({ ...prefs, enabled })} />
+          <Switch name={tr("Показывать оверлей", "Show the overlay")} on={prefs.enabled} onChange={(enabled) => change({ ...prefs, enabled })} />
           <span id="settings-overlay-corner" className="field__label">
-            Угол экрана
+            {tr("Угол экрана", "Screen corner")}
           </span>
           <Select
             labelledBy="settings-overlay-corner"
             value={prefs.corner}
-            options={CORNERS}
+            options={corners()}
             onChange={(corner) => change({ ...prefs, corner })}
           />
           <Switch
-            name="Отключить список пользователей"
+            name={tr("Отключить список пользователей", "Hide the member list")}
             on={prefs.hidePeople}
             onChange={(hidePeople) => change({ ...prefs, hidePeople })}
           />
@@ -58,10 +59,10 @@ export function OverlayTab({ api }: { api: OverlayApi }) {
         </p>
       )}
       <p className="settings-section__note">
-        Пока вы в голосовом канале, поверх всех окон видно, кто в канале и кто говорит, ваш микрофон и звук, а во время
-        стрима — связь, разрешение и кадры в секунду. Значок микрофона подсвечивается, пока вас слышат. Без списка
-        пользователей остаются только ваш микрофон, звук и стрим. Клики проходят сквозь оверлей. Игры в исключительном полноэкранном
-        режиме его закрывают: выберите в игре «окно без рамки».
+        {tr(
+          "Пока вы в голосовом канале, поверх всех окон видно, кто в канале и кто говорит, ваш микрофон и звук, а во время стрима — связь, разрешение и кадры в секунду. Значок микрофона подсвечивается, пока вас слышат. Без списка пользователей остаются только ваш микрофон, звук и стрим. Клики проходят сквозь оверлей. Игры в исключительном полноэкранном режиме его закрывают: выберите в игре «окно без рамки».",
+          "While you’re in a voice channel, it shows on top of all windows who’s in the channel and who’s talking, your mic and sound, and during a stream — connection, resolution and frames per second. The mic icon lights up while you’re heard. Without the member list, only your mic, sound and stream remain. Clicks pass through the overlay. Games in exclusive fullscreen cover it: pick “borderless window” in the game.",
+        )}
       </p>
     </section>
   );

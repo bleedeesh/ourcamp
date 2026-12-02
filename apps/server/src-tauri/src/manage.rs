@@ -17,27 +17,48 @@ use crate::Host;
 /// A refusal in words for the window.
 fn describe(e: &ManageError) -> String {
     match e {
-        ManageError::NotFound => "Такого участника или канала уже нет".into(),
-        ManageError::BadName(max) => format!("Название — от 1 до {max} символов"),
-        ManageError::AfkIsPermanent => {
-            "Канал AFK удалить нельзя — его можно только переименовать".into()
+        ManageError::NotFound => oc_i18n::tr!(
+            "Такого участника или канала уже нет",
+            "That member or channel is gone"
+        )
+        .into(),
+        ManageError::BadName(max) => oc_i18n::trf!(
+            "Название — от 1 до {max} символов",
+            "A name is 1 to {max} characters"
+        ),
+        ManageError::AfkIsPermanent => oc_i18n::tr!(
+            "Канал AFK удалить нельзя — его можно только переименовать",
+            "The AFK channel can’t be removed — only renamed"
+        )
+        .into(),
+        ManageError::Store(e) => {
+            oc_i18n::trf!("Не удалось сохранить: {e}", "Couldn’t save: {e}")
         }
-        ManageError::Store(e) => format!("Не удалось сохранить: {e}"),
-        ManageError::RoomNotClosed(e) => {
-            format!("Канал удалён, но голосовой сервер не закрыл его комнату: {e}")
-        }
-        ManageError::NotInVoice => "Участник уже не в голосовом канале".into(),
-        ManageError::NotACampfire => "Перенести можно только в голосовой канал".into(),
-        ManageError::LiveKit(e) => {
-            format!("Сохранено, но голосовой сервер не применил это сейчас: {e}")
-        }
+        ManageError::RoomNotClosed(e) => oc_i18n::trf!(
+            "Канал удалён, но голосовой сервер не закрыл его комнату: {e}",
+            "The channel is removed, but the voice server didn’t close its room: {e}"
+        ),
+        ManageError::NotInVoice => oc_i18n::tr!(
+            "Участник уже не в голосовом канале",
+            "The member is no longer in a voice channel"
+        )
+        .into(),
+        ManageError::NotACampfire => oc_i18n::tr!(
+            "Перенести можно только в голосовой канал",
+            "People can only be moved to a voice channel"
+        )
+        .into(),
+        ManageError::LiveKit(e) => oc_i18n::trf!(
+            "Сохранено, но голосовой сервер не применил это сейчас: {e}",
+            "Saved, but the voice server didn’t apply it now: {e}"
+        ),
     }
 }
 
 async fn manager(host: &Arc<Host>) -> Result<Manager, String> {
     host.manager()
         .await
-        .ok_or_else(|| "Сервер не запущен".to_owned())
+        .ok_or_else(|| oc_i18n::tr!("Сервер не запущен", "The server isn’t running").to_owned())
 }
 
 /// Opens the camp to anyone with its address, or back to invites only (ADR-0040).
