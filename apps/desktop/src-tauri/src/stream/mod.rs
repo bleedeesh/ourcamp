@@ -17,6 +17,8 @@ mod mf;
 mod pace;
 #[cfg(windows)]
 mod pipeline;
+#[cfg(windows)]
+mod preview;
 
 #[cfg(windows)]
 mod sound;

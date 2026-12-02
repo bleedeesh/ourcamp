@@ -1129,6 +1129,10 @@ impl Engine {
             let serial = live.next_stream;
             // Leaving takes `transitions` too, so the session is the same one.
             if let Some(session) = live.session.as_mut() {
+                // Your own window, left open, shows the stream again (ADR-0112).
+                if let Some(viewer) = session.viewer.as_ref().filter(|v| v.is_own()) {
+                    viewer.own_stream(stream.preview());
+                }
                 session.stream = Some(Outgoing { serial, stream });
             }
             live.announce_stream(true, note);
@@ -1201,7 +1205,7 @@ impl Engine {
         name: String,
     ) -> Result<(), String> {
         let _transition = self.transitions.lock().await;
-        let (room, previous) = {
+        let room = {
             let mut live = self.lock();
             let session = live.session.as_mut().ok_or(oc_i18n::tr!(
                 "Сначала зайдите в канал",
@@ -1211,12 +1215,20 @@ impl Engine {
                 viewer.raise();
                 return Ok(());
             }
-            (
-                (session.room.room(), session.room.stun()),
-                session.viewer.take(),
-            )
+            let room = session.room.room();
+            // Your own stream comes from its pictures, with no connection (ADR-0112).
+            let own = if room.local_participant().identity().as_str() == user_id {
+                let stream = session
+                    .stream
+                    .as_ref()
+                    .ok_or(oc_i18n::tr!("Ваш стрим не идёт", "Your stream isn’t on"))?;
+                Some(stream.stream.preview())
+            } else {
+                None
+            };
+            ((room, session.room.stun()), session.viewer.take(), own)
         };
-        let (room, stun) = room;
+        let ((room, stun), previous, own) = room;
         if let Some(previous) = previous {
             previous.close().await;
         }
@@ -1229,13 +1241,14 @@ impl Engine {
         let outlet = StreamOutlet {
             live: Arc::downgrade(&self.live),
         };
-        let viewer = match Viewer::start(room, stun, user_id, name, window.clone(), outlet).await {
-            Ok(viewer) => viewer,
-            Err(e) => {
-                let _ = window.destroy();
-                return Err(e);
-            }
-        };
+        let viewer =
+            match Viewer::start(room, stun, user_id, name, window.clone(), outlet, own).await {
+                Ok(viewer) => viewer,
+                Err(e) => {
+                    let _ = window.destroy();
+                    return Err(e);
+                }
+            };
         // Leaving takes `transitions` too, so the session is the same one.
         let mut live = self.lock();
         match live.session.as_mut() {

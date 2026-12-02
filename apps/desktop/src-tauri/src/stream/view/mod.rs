@@ -3,7 +3,8 @@
 //! numbers reach the page.
 //!
 //! The picture is the streamer's choice and comes only directly: when no connection gets
-//! through, the streamer tries again (ADR-0109, 0110).
+//! through, the streamer tries again (ADR-0109, 0110). Your own stream comes from your own
+//! pipeline, with no connection at all (ADR-0112).
 
 mod arrivals;
 mod render;
@@ -32,6 +33,7 @@ use super::direct::peer::{candidate_signal, received, send, PeerEvent};
 use super::direct::receive::{answer, Incoming, PeerEvents};
 use super::direct::signal::Signal;
 use super::direct::WATCHING;
+use super::preview::{Next, Preview};
 use super::{ViewStatus, LIGHT_TRACK, STREAM_SOURCE};
 use crate::audio::engine::StreamOutlet;
 use crate::voice::room::{play, AbortOnDrop, REMOTE_QUEUE_FRAMES};
@@ -80,10 +82,12 @@ pub struct Viewer {
     stop: tokio::sync::oneshot::Sender<()>,
     follow: tauri::async_runtime::JoinHandle<()>,
     mixer_replaced: Arc<Notify>,
+    /// Your own stream's pictures, each time it starts again; `None` for someone else's.
+    own: Option<mpsc::UnboundedSender<Arc<Preview>>>,
 }
 
 impl Viewer {
-    /// Starts watching `user_id` in `window`.
+    /// Starts watching `user_id` in `window`; with `own`, your own stream from its pictures.
     ///
     /// # Errors
     /// If the picture has nowhere to go; as text for the UI.
@@ -94,6 +98,7 @@ impl Viewer {
         name: String,
         window: WebviewWindow,
         outlet: StreamOutlet,
+        own: Option<Arc<Preview>>,
     ) -> Result<Self, String> {
         let surface = make_surface(&window).await?;
         let shared = Arc::new(Shared::default());
@@ -113,6 +118,11 @@ impl Viewer {
         let (stop, stopped) = tokio::sync::oneshot::channel();
         let mixer_replaced = Arc::new(Notify::new());
         let (peer_events, peer_received) = mpsc::unbounded_channel();
+        let (previews, own_previews) = mpsc::unbounded_channel();
+        let is_own = own.is_some();
+        if let Some(preview) = own {
+            let _ = previews.send(preview);
+        }
         let follow_task = tauri::async_runtime::spawn(follow(
             Follow {
                 room,
@@ -129,8 +139,11 @@ impl Viewer {
                 stun,
                 direct: None,
                 peer_events,
+                own: is_own,
+                preview: None,
             },
             peer_received,
+            own_previews,
             stopped,
             Arc::clone(&mixer_replaced),
         ));
@@ -145,7 +158,20 @@ impl Viewer {
             stop,
             follow: follow_task,
             mixer_replaced,
+            own: is_own.then_some(previews),
         })
+    }
+
+    /// Whether this is your own stream.
+    pub const fn is_own(&self) -> bool {
+        self.own.is_some()
+    }
+
+    /// Your stream started again: its pictures come from here on.
+    pub fn own_stream(&self, preview: Arc<Preview>) {
+        if let Some(previews) = &self.own {
+            let _ = previews.send(preview);
+        }
     }
 
     pub fn user_id(&self) -> &str {
@@ -413,6 +439,10 @@ fn render_thread(
 }
 
 struct Follow {
+    /// Your own stream: no connection, no sound, nobody told you watch.
+    own: bool,
+    /// Your own stream's pictures, while it goes.
+    preview: Option<Arc<Preview>>,
     room: Arc<Room>,
     identity: ParticipantIdentity,
     surface: VideoSurface,
@@ -662,6 +692,14 @@ impl Follow {
     }
 }
 
+/// Your own stream's next picture; never, without one going.
+async fn next_preview(preview: Option<&Preview>) -> Next {
+    match preview {
+        Some(preview) => preview.next().await,
+        None => std::future::pending().await,
+    }
+}
+
 async fn next_frame(
     frames: &mut Option<NativeVideoStream>,
 ) -> Option<livekit::webrtc::video_frame::BoxVideoFrame> {
@@ -690,19 +728,22 @@ async fn say_watching(room: &Room, whose: String) {
 async fn follow(
     mut this: Follow,
     mut peer_events: mpsc::UnboundedReceiver<(u64, PeerEvent)>,
+    mut previews: mpsc::UnboundedReceiver<Arc<Preview>>,
     mut stopped: tokio::sync::oneshot::Receiver<()>,
     mixer_replaced: Arc<Notify>,
 ) {
     // Before looking at what is there: nothing can fall between the two.
     let mut events = this.room.subscribe();
-    if let Some(publication) = this.sound_publication() {
-        publication.set_subscribed(true);
-        if let Some(RemoteTrack::Audio(track)) = publication.track() {
-            this.play_sound(&track);
+    if !this.own {
+        if let Some(publication) = this.sound_publication() {
+            publication.set_subscribed(true);
+            if let Some(RemoteTrack::Audio(track)) = publication.track() {
+                this.play_sound(&track);
+            }
         }
+        // The streamer connects to whoever says this.
+        say_watching(&this.room, this.identity.to_string()).await;
     }
-    // The streamer connects to whoever says this.
-    say_watching(&this.room, this.identity.to_string()).await;
     this.recount();
 
     let mut second = tokio::time::interval(Duration::from_secs(1));
@@ -732,6 +773,21 @@ async fn follow(
                 Some(frame) => this.picture(frame.buffer.to_i420()),
                 None => this.frames = None,
             },
+            next = next_preview(this.preview.as_deref()) => match next {
+                Next::Picture(picture) => this.picture(picture),
+                Next::Ended => {
+                    this.ended();
+                    if let Some(preview) = this.preview.take() {
+                        preview.want(false);
+                    }
+                }
+            },
+            Some(preview) = previews.recv() => {
+                if let Some(old) = this.preview.replace(Arc::clone(&preview)) {
+                    old.want(false);
+                }
+                preview.want(true);
+            }
             Some((session, event)) = peer_events.recv() => this.peer_event(session, event).await,
             event = events.recv() => match event {
                 Some(event) => this.event(event).await,
@@ -741,6 +797,12 @@ async fn follow(
     }
 
     this.direct = None;
+    if let Some(preview) = this.preview.take() {
+        preview.want(false);
+    }
+    if this.own {
+        return;
+    }
     if let Some(publication) = this.sound_publication() {
         publication.set_subscribed(false);
     }

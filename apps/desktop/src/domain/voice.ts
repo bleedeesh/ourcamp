@@ -401,11 +401,16 @@ export class VoiceController {
   /**
    * Opens `userId`'s stream. Streams are watched only from their channel, so someone in
    * another one comes over first (ADR-0049); if that fails, the error is already shown.
+   * Your own opens where you are (ADR-0112).
    */
   async watchStream(userId: UserId, channelId: string): Promise<void> {
     const { camp, selfId } = this.store.get();
     const member = camp.members[userId];
-    if (!member || userId === selfId) return;
+    if (userId === selfId) {
+      await this.#run(() => this.#engine.watchStream(userId, member?.name ?? ""));
+      return;
+    }
+    if (!member) return;
     await this.join(channelId);
     if (this.store.get().channelId !== channelId) return;
     await this.#run(() => this.#engine.watchStream(userId, member.name));

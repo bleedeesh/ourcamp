@@ -39,6 +39,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindow
 use super::direct::send::{broadcast, Layers, Steering};
 use super::mf::{EncoderChoice, EncoderSettings, H264Encoder};
 use super::pace::Pace;
+use super::preview::Preview;
 use super::sound::{Com, StreamSound};
 use super::wgc::{screen_monitor, Picture, Target, WindowCapture};
 use super::{
@@ -468,6 +469,8 @@ pub struct ScreenStream {
     sound: Option<StreamSound>,
     sound_problem: Option<String>,
     sending: Arc<Sending>,
+    /// The pictures for your own viewer's window (ADR-0112).
+    preview: Arc<Preview>,
 }
 
 impl ScreenStream {
@@ -515,6 +518,11 @@ impl ScreenStream {
         Arc::clone(&self.sending)
     }
 
+    /// The pictures as they go, for your own viewer's window (ADR-0112).
+    pub fn preview(&self) -> Arc<Preview> {
+        Arc::clone(&self.preview)
+    }
+
     async fn run(
         room: Arc<Room>,
         stun: Option<String>,
@@ -526,22 +534,24 @@ impl ScreenStream {
         let go = Arc::new(AtomicBool::new(false));
         let steering = Arc::new(Steering::default());
         let sending = Arc::new(Sending::default());
+        let preview = Arc::new(Preview::default());
         let (ready_tx, ready_rx) = oneshot::channel();
         let (ended_tx, ended) = oneshot::channel::<()>();
         let thread = std::thread::Builder::new()
             .name("oc-stream".into())
             .spawn({
-                let (stop, go, steering, sending) = (
+                let (stop, go, steering, sending, preview) = (
                     Arc::clone(&stop),
                     Arc::clone(&go),
                     Arc::clone(&steering),
                     Arc::clone(&sending),
+                    Arc::clone(&preview),
                 );
                 move || {
                     // Dropped when the thread ends, whatever ended it.
                     let _ended = ended_tx;
                     stream_thread(
-                        open, quality, choice, &stop, &go, &steering, &sending, ready_tx,
+                        open, quality, choice, &stop, &go, &steering, &sending, &preview, ready_tx,
                     );
                 }
             })
@@ -600,6 +610,7 @@ impl ScreenStream {
             sound: None,
             sound_problem: None,
             sending,
+            preview,
         })
     }
 
@@ -631,6 +642,7 @@ impl ScreenStream {
         {
             eprintln!("[oc-stream] unpublish: {e}");
         }
+        self.preview.end();
     }
 }
 
@@ -777,6 +789,7 @@ fn stream_thread(
     go: &AtomicBool,
     steering: &Steering,
     sending: &Sending,
+    preview: &Preview,
     ready: oneshot::Sender<Result<Ready, String>>,
 ) {
     let tick = Duration::from_secs_f64(1.0 / f64::from(quality.fps));
@@ -850,6 +863,7 @@ fn stream_thread(
         started,
         steering,
         sending,
+        preview,
     );
 }
 
@@ -917,6 +931,7 @@ fn pump(
     started: Instant,
     steering: &Steering,
     sending: &Sending,
+    preview: &Preview,
 ) {
     let mut pace = Pace::new(quality.fps);
     let interval = pace.interval();
@@ -997,6 +1012,7 @@ fn pump(
         report.sent += 1;
         unsent = false;
         sending.sent(encoding.height);
+        preview.offer(frame);
         repeat_at = if repeat {
             // Still nothing new: the stream keeps its rate.
             at + interval
