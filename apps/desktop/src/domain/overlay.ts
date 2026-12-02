@@ -13,7 +13,7 @@ export const SENDING_EVENT = "voice://sending";
 /** Must match `PREFS_EVENT` there. */
 export const PREFS_EVENT = "overlay://prefs";
 
-export type Corner = "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
+export type Corner = "topLeft" | "topCenter" | "topRight" | "bottomLeft" | "bottomCenter" | "bottomRight";
 
 /** The settings' choice, as `OverlayPrefs` in Rust. */
 export interface OverlayPrefs {

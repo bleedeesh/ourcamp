@@ -7,8 +7,10 @@ import { tr } from "@ourcamp/ui/i18n.ts";
 
 const corners = (): readonly { readonly value: Corner; readonly label: string }[] => [
   { value: "topLeft", label: tr("Слева сверху", "Top left") },
+  { value: "topCenter", label: tr("По центру сверху", "Top center") },
   { value: "topRight", label: tr("Справа сверху", "Top right") },
   { value: "bottomLeft", label: tr("Слева снизу", "Bottom left") },
+  { value: "bottomCenter", label: tr("По центру снизу", "Bottom center") },
   { value: "bottomRight", label: tr("Справа снизу", "Bottom right") },
 ];
 
@@ -16,7 +18,7 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** The overlay over games (ADR-0101): on or off, and in which corner. */
+/** The overlay over games (ADR-0101): on or off, and where on the screen. */
 export function OverlayTab({ api }: { api: OverlayApi }) {
   const [prefs, setPrefs] = useState<OverlayPrefs | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -38,7 +40,7 @@ export function OverlayTab({ api }: { api: OverlayApi }) {
         <>
           <Switch name={tr("Показывать оверлей", "Show the overlay")} on={prefs.enabled} onChange={(enabled) => change({ ...prefs, enabled })} />
           <span id="settings-overlay-corner" className="field__label">
-            {tr("Угол экрана", "Screen corner")}
+            {tr("Место на экране", "Place on screen")}
           </span>
           <Select
             labelledBy="settings-overlay-corner"
