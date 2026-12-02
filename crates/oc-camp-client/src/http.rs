@@ -23,6 +23,9 @@ use crate::ClientError;
 
 /// Connect + TLS + request + response must finish within this.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+/// The name lookup and TCP connect: one round trip, even to a camp on the other side of the
+/// world, takes well under a second. Longer means nobody is there.
+pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
 /// The largest JSON answer: a page of chat history (100 messages of up to 2000
 /// characters, each with a link card) is the biggest. Anything larger is refused.
 const MAX_JSON_BYTES: usize = 2 * 1024 * 1024;
@@ -61,7 +64,11 @@ pub(crate) async fn connect(authority: &str, trust: &Trust) -> io::Result<TlsStr
     let name = trust
         .server_name(host)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-    let tcp = TcpStream::connect(authority).await?;
+    // A server that is gone behind a firewall drops the packets instead of refusing: without
+    // a limit of its own the connect would take the whole request's time (ADR-0106).
+    let tcp = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(authority))
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "camp did not answer"))??;
     tcp.set_nodelay(true)?;
     TlsConnector::from(trust.client_config())
         .connect(name, tcp)
@@ -290,5 +297,24 @@ impl Client {
                 Err(_) => Err(ClientError::Protocol(format!("HTTP {status}"))),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 192.0.2.0/24 is for documentation (RFC 5737): nothing answers there. Depending on
+    /// the machine the connect fails at once or hangs; either way it must end soon.
+    #[tokio::test]
+    async fn a_camp_nobody_answers_for_fails_fast() {
+        let started = std::time::Instant::now();
+        let result = connect("192.0.2.1:7780", &Trust::of(None)).await;
+        assert!(result.is_err());
+        assert!(
+            started.elapsed() < CONNECT_TIMEOUT + Duration::from_secs(1),
+            "took {:?}",
+            started.elapsed()
+        );
     }
 }

@@ -26,12 +26,14 @@ No accounts, no central service: you run the server, your friends join with a li
 - **Voice channels in one small window** (380×720): who is where and who is talking, at a glance.
 - **Clear sound:** Opus 48 kHz with FEC and RED, echo cancellation, DeepFilterNet3 noise suppression, automatic gain.
 - **Per-person volume from 0 to 200 %**, separate volume for a stream's sound.
-- **Text chat** with photos, GIFs and link previews, in its own window.
+- **Voice activation or push-to-talk,** and a key of your choice to mute and unmute.
+- **Text chat** with photos, GIFs and link previews, in its own window that can stick to the main one.
 - **Overlay over games:** who is in your channel and who is talking, your microphone and sound, your stream's frame
   rate. Clicks go through it, and it never shows up in your own stream.
 - **Roles and moderation:** owner, admins, moderators; channels from the app, closed channels, move people by
   dragging, kick, mute.
 - **Your server, your data:** a person is a key on their device, the server keeps its own chat and avatars.
+- **English and Russian,** switched in the settings.
 - **Signed auto-updates** of the app and the server window, installed only when you click.
 
 ## Streaming
@@ -45,9 +47,11 @@ in their own window while you all keep talking.
 - **Straight to each viewer:** the picture goes from the streamer's PC to every viewer over its own WebRTC connection,
   not through the server. One H.264 encoder (Media Foundation, on the graphics card when there is one), however many
   watch.
-- **Holds up on a weak connection:** a lighter stream (720p, 30 fps) is always ready. A viewer whose internet
-  struggles switches to it and back by itself; one who can't be reached directly gets it through the server.
-- **Watch your way:** a separate window, full screen, and the stream's sound from 0 to 200 % apart from voices.
+- **Exactly what the streamer chose:** no quality switching behind anyone's back. When a viewer's line is short, only
+  the bitrate gives way; the resolution and frame rate stay. A viewer who can't be reached is tried again until the
+  connection comes up.
+- **Watch your way:** a separate window, full screen, and the stream's sound from 0 to 200 % apart from voices. The
+  screen doesn't go to sleep while you watch, and you can open your own stream to see what viewers see.
 - **Fits the host's internet:** the server owner sets the upload speed, and the server lets in as many streams at once
   as it carries.
 
@@ -81,6 +85,10 @@ sudo ourcamp status        # prints the friends link
 ```
 
 Open these ports in the firewall: **TCP 7780** (server), **TCP 7881** and **UDP 7882** (voice).
+**Whose connection is bad?** Apps in voice report their ping, packet loss and jitter to the server every 10 seconds.
+The server log (`journalctl -u ourcamp-server` on Linux) shows each person's numbers and a verdict: one person's
+internet, or the server and its internet (when most lines go bad at once or its upload is full).
+
 A real certificate for a domain (Let's Encrypt), backups and all owner commands are described in
 [packaging/linux/README.txt](packaging/linux/README.txt) (in Russian; `ourcamp --help` is in English).
 
@@ -116,7 +124,7 @@ packaging/      Linux server packaging
 docs/           architecture, roadmap and decision records (ADR)
 ```
 
-The design notes and the more than 90 decision records in [docs/](docs/) are in Russian.
+The design notes and the more than 110 decision records in [docs/](docs/) are in Russian.
 
 ## Contributing
 

@@ -68,6 +68,7 @@ export class VoiceController {
   #unsubscribeDisconnected: (() => void) | null = null;
   #unsubscribeLink: (() => void) | null = null;
   #unsubscribeStream: (() => void) | null = null;
+  #unsubscribeMuteKey: (() => void) | null = null;
   /** Members whose saved volume the engine already has for the current channel. */
   #volumesSent = new Set<UserId>();
   readonly #wait: (ms: number) => Promise<void>;
@@ -116,6 +117,8 @@ export class VoiceController {
     this.#unsubscribeStream ??= this.#engine.onStream(({ live, note }) => {
       this.store.patch(note === null ? { streaming: live } : { streaming: live, error: note });
     });
+    // The key does what the button does (ADR-0105).
+    this.#unsubscribeMuteKey ??= this.#engine.onMuteKey(() => void this.toggleMic());
   }
 
   dispose(): void {
@@ -129,6 +132,8 @@ export class VoiceController {
     this.#unsubscribeLink = null;
     this.#unsubscribeStream?.();
     this.#unsubscribeStream = null;
+    this.#unsubscribeMuteKey?.();
+    this.#unsubscribeMuteKey = null;
   }
 
   /** Switches to another camp: leaves the current campfire first. */
@@ -401,11 +406,16 @@ export class VoiceController {
   /**
    * Opens `userId`'s stream. Streams are watched only from their channel, so someone in
    * another one comes over first (ADR-0049); if that fails, the error is already shown.
+   * Your own opens where you are (ADR-0112).
    */
   async watchStream(userId: UserId, channelId: string): Promise<void> {
     const { camp, selfId } = this.store.get();
     const member = camp.members[userId];
-    if (!member || userId === selfId) return;
+    if (userId === selfId) {
+      await this.#run(() => this.#engine.watchStream(userId, member?.name ?? ""));
+      return;
+    }
+    if (!member) return;
     await this.join(channelId);
     if (this.store.get().channelId !== channelId) return;
     await this.#run(() => this.#engine.watchStream(userId, member.name));

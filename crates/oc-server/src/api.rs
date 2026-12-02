@@ -19,12 +19,13 @@ use oc_invite::{Fingerprint, InviteKind};
 use oc_proto::{
     login_message, user_id, verify, AvatarFormat, CampEvent, CampInfo, CampKey, CampState,
     Challenge, Channel, ChannelChange, ChannelKind, CurrentInvite, ErrorBody, ErrorCode,
-    InviteInfo, InviteKindDto, LoginRequest, LoginResponse, MoveMember, NewChannel, Role,
-    RoomToken, SetName, SetSilenced, API_VERSION, MAX_AVATAR_BYTES, PUBLIC_KEY_LEN,
+    InviteInfo, InviteKindDto, LinkReport, LoginRequest, LoginResponse, MoveMember, NewChannel,
+    Role, RoomToken, SetName, SetSilenced, API_VERSION, MAX_AVATAR_BYTES, PUBLIC_KEY_LEN,
 };
 
 use tokio::sync::{broadcast, watch};
 
+use crate::links::LinkReports;
 use crate::manage::{Directive, ManageError, Manager};
 use crate::store::{canonical_token, Device, LoginError, Store, StoreResult};
 use crate::streams::StreamPlaces;
@@ -64,6 +65,8 @@ pub struct AppState {
     write_limit: Arc<chat::WriteLimit>,
     /// Places for streams given out (ADR-0091).
     stream_places: Arc<StreamPlaces>,
+    /// What members' apps say of their connections (ADR-0113).
+    link_reports: Arc<LinkReports>,
 }
 
 impl AppState {
@@ -89,12 +92,18 @@ impl AppState {
             manager,
             write_limit: Arc::default(),
             stream_places: Arc::default(),
+            link_reports: Arc::default(),
             store,
             nonces: Arc::default(),
             fingerprint,
             named,
             livekit: Arc::new(livekit),
         }
+    }
+
+    /// Members' link reports, for the log (ADR-0113).
+    pub fn link_reports(&self) -> Arc<LinkReports> {
+        Arc::clone(&self.link_reports)
     }
 
     /// The store, for the presence poller.
@@ -212,6 +221,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/members/{id}/move", post(move_member))
         .route("/api/v1/members/{id}/silenced", put(set_silenced))
         .route("/api/v1/streams", post(take_stream_place))
+        .route("/api/v1/link", post(report_link))
         .route("/api/v1/channels", post(create_channel))
         .route(
             "/api/v1/channels/{id}",
@@ -395,6 +405,25 @@ async fn take_stream_place(
         .stream_places
         .take(&member.user_id, &camp, Instant::now())
         .map_err(|_| ApiError(ErrorCode::TooManyStreams))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/v1/link`: a member in voice says how their connection fares (ADR-0113). For the
+/// owner's log only; nothing else depends on it.
+async fn report_link(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<LinkReport>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let Json(report) = body?;
+    let hash = session_hash(&headers)?;
+    let member = state
+        .with_store(move |s| s.session_member(&hash))
+        .await?
+        .ok_or(ApiError(ErrorCode::Unauthorized))?;
+    state
+        .link_reports
+        .put(&member.user_id, report, Instant::now());
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -91,6 +91,8 @@ pub trait RoomHost: Send + Sync + 'static {
     fn disconnected(&self, ended: Ended);
     /// Quality or ping changed (checked every [`LINK_INTERVAL`]).
     fn link_changed(&self, link: Link);
+    /// What the camp is told of our connection, every [`oc_proto::LINK_REPORT_SECS`] (ADR-0113).
+    fn link_report(&self, _report: oc_proto::LinkReport) {}
     /// Something happened in the room that has a sound (ADR-0075).
     fn cue(&self, _cue: Cue) {}
 }
@@ -310,6 +312,9 @@ async fn watch_link(
     let mut last = None;
     let mut reconnecting = false;
     let mut tick = tokio::time::interval(LINK_INTERVAL);
+    // What the camp is told (ADR-0113): counted from the last report.
+    let mut counted = Counted::default();
+    let mut next_report = Instant::now() + REPORT_INTERVAL;
     loop {
         tokio::select! {
             _ = tick.tick() => {}
@@ -317,14 +322,14 @@ async fn watch_link(
         }
         // While it is being restored there is nothing to measure, and the panel must hear
         // of it now, not after a round of stats.
-        let rtt_ms = if reconnecting {
+        let stats = if reconnecting {
             None
         } else {
-            room.get_stats()
-                .await
-                .ok()
-                .and_then(|s| rtt_ms(&s.subscriber_stats, &s.publisher_stats))
+            room.get_stats().await.ok()
         };
+        let rtt_ms = stats
+            .as_ref()
+            .and_then(|s| rtt_ms(&s.subscriber_stats, &s.publisher_stats));
         let link = Link {
             quality: room.local_participant().connection_quality().into(),
             rtt_ms,
@@ -333,6 +338,102 @@ async fn watch_link(
         if last != Some(link) {
             last = Some(link);
             host.link_changed(link);
+        }
+        if Instant::now() >= next_report {
+            next_report = Instant::now() + REPORT_INTERVAL;
+            if let Some(stats) = &stats {
+                let measured = counted.measure(&stats.subscriber_stats, &stats.publisher_stats);
+                host.link_report(oc_proto::LinkReport {
+                    grade: link.quality.into(),
+                    rtt_ms,
+                    loss_in_pct: measured.loss_in_pct,
+                    loss_out_pct: measured.loss_out_pct,
+                    jitter_ms: measured.jitter_ms,
+                });
+            }
+        }
+    }
+}
+
+/// How often the camp hears of our connection (ADR-0113).
+const REPORT_INTERVAL: Duration = Duration::from_secs(oc_proto::LINK_REPORT_SECS);
+/// A voice that brought fewer packets than this since the last report (a muted microphone
+/// sends none) says nothing of the line: 2 s of speech.
+const MIN_PACKETS: u64 = 100;
+
+impl From<LinkQuality> for oc_proto::LinkGrade {
+    fn from(q: LinkQuality) -> Self {
+        match q {
+            LinkQuality::Excellent => Self::Excellent,
+            LinkQuality::Good => Self::Good,
+            LinkQuality::Poor => Self::Poor,
+            LinkQuality::Lost => Self::Lost,
+        }
+    }
+}
+
+/// Loss and jitter of the line, between two reports.
+#[derive(Debug, Default, PartialEq)]
+struct Measured {
+    loss_in_pct: Option<f32>,
+    loss_out_pct: Option<f32>,
+    jitter_ms: Option<u32>,
+}
+
+/// The counters of each incoming voice at the last report: received, lost.
+#[derive(Default)]
+struct Counted {
+    voices: HashMap<u32, (u64, i64)>,
+}
+
+impl Counted {
+    /// Loss on the way from the camp is the best of the voices coming in, and so is jitter:
+    /// what one speaker's own bad line loses never reaches anyone, so it shows in every
+    /// listener's count of that voice; a bad line of ours shows in all of them. Loss on the
+    /// way to the camp is what the camp last said of our microphone.
+    fn measure(&mut self, subscriber: &[RtcStats], publisher: &[RtcStats]) -> Measured {
+        let mut voices = HashMap::new();
+        let mut loss_in: Option<f64> = None;
+        let mut jitter: Option<f64> = None;
+        for s in subscriber {
+            let RtcStats::InboundRtp(inbound) = s else {
+                continue;
+            };
+            if inbound.stream.kind != "audio" {
+                continue;
+            }
+            let (received, lost) = (
+                inbound.received.packets_received,
+                inbound.received.packets_lost,
+            );
+            voices.insert(inbound.stream.ssrc, (received, lost));
+            let (was_received, was_lost) = self
+                .voices
+                .get(&inbound.stream.ssrc)
+                .copied()
+                .unwrap_or((0, 0));
+            let got = received.saturating_sub(was_received);
+            if got < MIN_PACKETS {
+                continue;
+            }
+            // Lost can go down: a late packet is counted after all.
+            let missed = u64::try_from(lost - was_lost).unwrap_or(0);
+            let share = missed as f64 * 100.0 / (got + missed) as f64;
+            loss_in = Some(loss_in.map_or(share, |best| best.min(share)));
+            let ms = inbound.received.jitter * 1000.0;
+            jitter = Some(jitter.map_or(ms, |best| best.min(ms)));
+        }
+        self.voices = voices;
+        let loss_out_pct = publisher.iter().find_map(|s| match s {
+            RtcStats::RemoteInboundRtp(r) if r.stream.kind == "audio" => {
+                Some((r.remote_inbound.fraction_lost * 100.0) as f32)
+            }
+            _ => None,
+        });
+        Measured {
+            loss_in_pct: loss_in.map(|p| p as f32),
+            loss_out_pct,
+            jitter_ms: jitter.map(|ms| ms.round() as u32),
         }
     }
 }
@@ -802,6 +903,55 @@ pub(crate) async fn play(mut stream: NativeAudioStream, mut input: SourceInput) 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    fn voice(ssrc: u32, received: u64, lost: i64, jitter_s: f64) -> RtcStats {
+        let mut s = livekit::webrtc::stats::InboundRtpStats::default();
+        s.stream.ssrc = ssrc;
+        s.stream.kind = "audio".into();
+        s.received.packets_received = received;
+        s.received.packets_lost = lost;
+        s.received.jitter = jitter_s;
+        RtcStats::InboundRtp(s)
+    }
+
+    fn ours_at_the_camp(fraction_lost: f64) -> RtcStats {
+        let mut s = livekit::webrtc::stats::RemoteInboundRtpStats::default();
+        s.stream.kind = "audio".into();
+        s.remote_inbound.fraction_lost = fraction_lost;
+        RtcStats::RemoteInboundRtp(s)
+    }
+
+    #[test]
+    fn loss_from_the_camp_is_counted_since_the_last_report() {
+        let mut counted = Counted::default();
+        counted.measure(&[voice(1, 1000, 10, 0.0)], &[]);
+        // 480 arrived and 20 did not since: 4 %.
+        let m = counted.measure(&[voice(1, 1480, 30, 0.004)], &[ours_at_the_camp(0.02)]);
+        assert_eq!(m.loss_in_pct, Some(4.0));
+        assert_eq!(m.jitter_ms, Some(4));
+        assert_eq!(m.loss_out_pct, Some(2.0));
+    }
+
+    #[test]
+    fn one_speakers_bad_line_is_not_ours() {
+        let mut counted = Counted::default();
+        // Voice 2 loses a third on its speaker's own way to the camp; voice 1 comes clean.
+        let m = counted.measure(&[voice(1, 500, 0, 0.002), voice(2, 400, 200, 0.090)], &[]);
+        assert_eq!(m.loss_in_pct, Some(0.0));
+        assert_eq!(m.jitter_ms, Some(2));
+    }
+
+    #[test]
+    fn a_quiet_voice_says_nothing_of_the_line() {
+        let mut counted = Counted::default();
+        counted.measure(&[voice(1, 1000, 0, 0.0)], &[]);
+        // A muted microphone: a few packets since, all lost would still be no evidence.
+        let m = counted.measure(&[voice(1, 1010, 50, 0.0)], &[]);
+        assert_eq!(m, Measured::default());
+        // A late packet counted after all makes the lost count go down: no loss, no panic.
+        let m = counted.measure(&[voice(1, 1500, 40, 0.0)], &[]);
+        assert_eq!(m.loss_in_pct, Some(0.0));
+    }
     use livekit::webrtc::audio_source::AudioSourceOptions;
     use oc_camp_client::transport::{install, PlainLoopback};
     use oc_camp_client::{CampClient, DeviceKey};

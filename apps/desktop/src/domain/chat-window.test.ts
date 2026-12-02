@@ -65,7 +65,6 @@ class FakeChatApi
       name: "Вечерний кооп",
       channels: CHANNELS,
       self: { userId: "me", name: "Дима", role: "member" },
-      offline: false,
       read: this.read,
     };
     return Promise.resolve({ camp, live: { campId: this.campId, online: true, state: this.state() } });

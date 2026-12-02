@@ -109,6 +109,19 @@ pub fn main_for(chat: Rect, main_width: u32, side: Side, gap: u32) -> (i32, i32)
     (clamp(x), chat.y)
 }
 
+/// The main window against a chat the user resized: the chat's top and height, its own
+/// width (ADR-0107).
+#[must_use]
+pub fn main_beside(chat: Rect, main_width: u32, side: Side, gap: u32) -> Rect {
+    let (x, y) = main_for(chat, main_width, side, gap);
+    Rect {
+        x,
+        y,
+        width: main_width,
+        height: chat.height,
+    }
+}
+
 /// Screen coordinates fit `i32` many times over; a value out of it is clamped, not wrapped.
 fn clamp(value: i64) -> i32 {
     i32::try_from(value).unwrap_or(if value < 0 { i32::MIN } else { i32::MAX })
@@ -121,6 +134,17 @@ pub struct ChatDock {
     side: Mutex<Side>,
     /// The chat was shown when the main window went into the tray: it comes back with it.
     hidden_with_main: AtomicBool,
+    /// Where this module last put each window. A window found there moved because of the
+    /// other one, not the user: following it back would answer a move with a move, and with
+    /// events a step behind the two would pull each other to and fro.
+    placed: Mutex<Placed>,
+}
+
+/// See [`ChatDock::placed`].
+#[derive(Debug, Default)]
+struct Placed {
+    main: Option<Rect>,
+    chat: Option<Rect>,
 }
 
 impl ChatDock {
@@ -136,7 +160,12 @@ impl ChatDock {
             prefs: Mutex::new(prefs),
             side: Mutex::new(Side::default()),
             hidden_with_main: AtomicBool::new(false),
+            placed: Mutex::default(),
         }
+    }
+
+    fn placed(&self) -> std::sync::MutexGuard<'_, Placed> {
+        self.placed.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     #[must_use]
@@ -221,8 +250,46 @@ fn pair(app: &AppHandle) -> Option<(&ChatDock, tauri::WebviewWindow, tauri::Webv
     Some((dock, main, chat))
 }
 
-/// Puts the attached chat against the main window. After the main window moved or resized,
-/// after the chat resized, and when it opens.
+/// The main window moved or resized: the attached chat follows, unless the main window is
+/// where the chat put it.
+pub fn main_changed(app: &AppHandle) {
+    let Some((dock, main, _)) = pair(app) else {
+        return;
+    };
+    if rect_of(&main).is_some_and(|now| dock.placed().main == Some(now)) {
+        return;
+    }
+    follow_main(app);
+}
+
+/// The user resized the attached chat: the main window takes its height and top (ADR-0107).
+/// Its width is the chat's own.
+pub fn chat_resized(app: &AppHandle) {
+    let Some((dock, main, chat)) = pair(app) else {
+        return;
+    };
+    if !chat.is_visible().unwrap_or(false) {
+        return;
+    }
+    let (Some(main_rect), Some(chat_rect)) = (rect_of(&main), rect_of(&chat)) else {
+        return;
+    };
+    if dock.placed().chat == Some(chat_rect) {
+        return;
+    }
+    let want = main_beside(chat_rect, main_rect.width, dock.side(), GAP);
+    if want == main_rect {
+        return;
+    }
+    dock.placed().main = Some(want);
+    if want.height != main_rect.height {
+        let _ = main.set_size(PhysicalSize::new(want.width, want.height));
+    }
+    show_at(&main, (want.x, want.y));
+}
+
+/// Puts the attached chat against the main window: when it opens, and when the main window
+/// moved or resized.
 pub fn follow_main(app: &AppHandle) {
     let Some((dock, main, chat)) = pair(app) else {
         return;
@@ -245,6 +312,7 @@ pub fn follow_main(app: &AppHandle) {
         });
     let (side, want) = beside(main_rect, chat_rect.width, area, GAP);
     dock.set_side(side);
+    dock.placed().chat = Some(want);
     if chat_rect.height != want.height {
         let _ = chat.set_size(PhysicalSize::new(want.width, want.height));
     }
@@ -266,8 +334,16 @@ pub fn follow_chat(app: &AppHandle) {
     let (Some(main_rect), Some(chat_rect)) = (rect_of(&main), rect_of(&chat)) else {
         return;
     };
+    if dock.placed().chat == Some(chat_rect) {
+        return;
+    }
     let want = main_for(chat_rect, main_rect.width, dock.side(), GAP);
     if (main_rect.x, main_rect.y) != want {
+        dock.placed().main = Some(Rect {
+            x: want.0,
+            y: want.1,
+            ..main_rect
+        });
         show_at(&main, want);
     }
 }
@@ -420,6 +496,36 @@ mod tests {
                 main_for(moved, main.width, side, 0),
                 (main.x + 40, main.y - 25)
             );
+        }
+    }
+
+    #[test]
+    fn resizing_the_chat_gives_the_main_window_its_top_and_height() {
+        for at in [200, 1300] {
+            let main = main_at(at);
+            let (side, chat) = beside(main, 630, SCREEN, 1);
+            // Taller by the top edge, and wider: the main window keeps its width and side.
+            let resized = Rect {
+                y: chat.y - 60,
+                height: chat.height + 60,
+                width: chat.width + 50,
+                x: if side == Side::Left {
+                    chat.x - 50
+                } else {
+                    chat.x
+                },
+            };
+            let followed = main_beside(resized, main.width, side, 1);
+            assert_eq!(
+                followed,
+                Rect {
+                    y: main.y - 60,
+                    height: main.height + 60,
+                    ..main
+                }
+            );
+            // And the chat put against it lands where the user left it: no move answers.
+            assert_eq!(beside(followed, resized.width, SCREEN, 1), (side, resized));
         }
     }
 

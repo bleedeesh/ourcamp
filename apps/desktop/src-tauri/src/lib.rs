@@ -40,6 +40,9 @@ const CAMP_CHAT_EVENT: &str = "camp://chat";
 /// The system's sound devices changed (ADR-0066). Must match `SOUND_EVENT` in
 /// `src/engine/tauri-sound-api.ts`.
 const SOUND_EVENT: &str = "sound://changed";
+/// The mute key was pressed (ADR-0105). Must match `MUTE_KEY_EVENT` in
+/// `src/engine/tauri-engine.ts`.
+const MUTE_KEY_EVENT: &str = "voice://mute-key";
 
 /// The main window's close button hides it into the tray: voice and the camp stay on, like
 /// in other voice apps; "Выйти" in the tray menu ends OurCamp (ADR-0031). The chat window
@@ -58,8 +61,10 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     }
     // An attached chat and the main window move as one (ADR-0103).
     match (window.label(), event) {
-        (windows::MAIN, WindowEvent::Moved(_) | WindowEvent::Resized(_))
-        | (windows::CHAT, WindowEvent::Resized(_)) => chat_dock::follow_main(window.app_handle()),
+        (windows::MAIN, WindowEvent::Moved(_) | WindowEvent::Resized(_)) => {
+            chat_dock::main_changed(window.app_handle());
+        }
+        (windows::CHAT, WindowEvent::Resized(_)) => chat_dock::chat_resized(window.app_handle()),
         (windows::CHAT, WindowEvent::Moved(_)) => chat_dock::follow_chat(window.app_handle()),
         _ => {}
     }
@@ -142,6 +147,24 @@ fn forward_sound(app: tauri::AppHandle, engine: &Engine) {
     }));
 }
 
+/// Tells the main window, which owns the state of the microphone, of a press of the mute key.
+/// What the room measures of the connection goes to the camp, for its owner's log (ADR-0113).
+fn report_links(engine: &Engine, camps: &Arc<Camps>) {
+    let camps = Arc::clone(camps);
+    engine.set_link_report_listener(Arc::new(move |report| {
+        let camps = Arc::clone(&camps);
+        tauri::async_runtime::spawn(async move { camps.report_link(report).await });
+    }));
+}
+
+fn forward_mute_key(app: tauri::AppHandle, engine: &Engine) {
+    engine.watch_mute_key(move || {
+        if let Err(e) = tauri::Emitter::emit(&app, MUTE_KEY_EVENT, ()) {
+            eprintln!("[ourcamp] mute key event: {e}");
+        }
+    });
+}
+
 /// Everything the pages may call.
 fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -159,6 +182,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::sound_set_mic_mode,
         commands::sound_set_threshold,
         commands::sound_set_talk_key,
+        commands::sound_set_mute_key,
         commands::sound_set_processing,
         commands::sound_set_cues,
         commands::sound_mic_check,
@@ -269,11 +293,15 @@ pub fn run() {
             }
             if let Ok(camps) = &camps {
                 forward_camp_events(app.handle(), camps);
+                if let Some(engine) = &for_levels {
+                    report_links(engine, camps);
+                }
             }
             app.manage(camps);
             if let Some(engine) = for_levels {
                 participants::forward(app.handle().clone(), &engine);
                 forward_sound(app.handle().clone(), &engine);
+                forward_mute_key(app.handle().clone(), &engine);
                 overlay::spawn_counter(app.handle().clone(), engine.clone());
                 levels::spawn(app.handle().clone(), engine);
             }

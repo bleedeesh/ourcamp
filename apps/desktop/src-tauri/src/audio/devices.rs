@@ -14,6 +14,8 @@ use oc_audio::gate::DEFAULT_THRESHOLD_DB;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
+use super::hotkeys::Hotkey;
+
 const SOUND_FILE: &str = "sound.json";
 
 /// What the system has right now.
@@ -175,6 +177,8 @@ pub struct SoundPrefs {
     /// Where [`MicMode::Voice`] opens, dBFS.
     pub voice_threshold: f32,
     pub talk_key: Option<TalkKey>,
+    /// Turns the microphone off and on from any app; none by default (ADR-0105).
+    pub mute_key: Option<Hotkey>,
     pub noise_suppression: bool,
     pub echo_cancellation: bool,
     pub cues: CuePrefs,
@@ -189,6 +193,7 @@ impl Default for SoundPrefs {
             mic_mode: MicMode::default(),
             voice_threshold: DEFAULT_THRESHOLD_DB,
             talk_key: None,
+            mute_key: None,
             noise_suppression: true,
             echo_cancellation: true,
             cues: CuePrefs::default(),
@@ -325,6 +330,13 @@ mod tests {
             talk_key: Some(TalkKey {
                 code: 0x56,
                 label: "V".into(),
+            }),
+            mute_key: Some(Hotkey {
+                code: 0x4D,
+                ctrl: true,
+                shift: false,
+                alt: false,
+                label: "Ctrl+M".into(),
             }),
             noise_suppression: false,
             echo_cancellation: true,

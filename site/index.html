@@ -78,11 +78,13 @@
                 One H.264 encoder on your side, on the graphics card when it has one, however many watch.
               </li>
               <li>
-                <b>Holds up on a weak connection.</b> A lighter stream (720p, 30 fps) is always ready: a viewer whose
-                internet struggles switches to it and back by itself; one who can't be reached directly gets it through the
-                server.
+                <b>Exactly what you chose.</b> Quality never switches behind anyone's back: on a short line only the bitrate
+                gives way, the resolution and frame rate stay.
               </li>
-              <li><b>Watch your way.</b> Its own window, full screen, and the stream's sound from 0 to 200 % apart from voices.</li>
+              <li>
+                <b>Watch your way.</b> Its own window, full screen, and the stream's sound from 0 to 200 % apart from voices. The
+                screen stays awake while you watch, and you can open your own stream to see what friends see.
+              </li>
               <li>
                 <b>Fits the host's internet.</b> The server owner sets the upload speed, and the server lets in as many
                 streams at once as it carries.
@@ -189,6 +191,10 @@ sudo ourcamp status   <span class="c"># the friends link</span></code></pre>
                 certificate, backups and all commands:
                 <a href="https://github.com/bleedeesh/ourcamp/blob/main/packaging/linux/README.txt">the server guide</a>
                 (in Russian), or <code>ourcamp --help</code>.
+              </p>
+              <p style="margin-top: 12px">
+                Someone breaking up? The server log (<code>journalctl -u ourcamp-server</code>) shows each person's ping and
+                packet loss and says whose internet it is: one person's, or the server's.
               </p>
             </div>
           </div>

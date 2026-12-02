@@ -25,6 +25,9 @@ OurCamp Server для Linux
     /var/lib/ourcamp/               база, сертификат сервера — делайте копию:
                                     без неё старые ссылки перестанут работать
     sudo journalctl -u ourcamp-server -f    журнал
+    sudo journalctl -u ourcamp-server | grep "link "
+                                    связь людей в голосе: пинг, потери и вывод —
+                                    плохой интернет у кого-то или у сервера
 
 Обновление: распакуйте новый архив и снова sudo ./install.sh — настройки
 и данные остаются.

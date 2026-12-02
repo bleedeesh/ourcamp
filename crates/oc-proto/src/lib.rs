@@ -671,6 +671,46 @@ pub struct PresentMember {
     pub streaming: bool,
 }
 
+// ---- link reports (ADR-0113) ----
+
+/// How LiveKit rates a member's connection: the scale its clients show (ADR-0030).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkGrade {
+    /// Nothing to notice.
+    Excellent,
+    /// Some loss or delay, voice still clean.
+    Good,
+    /// Voice breaks up.
+    Poor,
+    /// Nothing gets through.
+    Lost,
+}
+
+/// A member's connection to the camp as their app measures it, sent while they are in voice
+/// (ADR-0113): what lets the owner's log tell one member's bad internet from the server's.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkReport {
+    /// LiveKit's rating.
+    pub grade: LinkGrade,
+    /// Round trip to the camp, ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rtt_ms: Option<u32>,
+    /// Share of the voice packets from the camp lost on the way since the last report, %.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loss_in_pct: Option<f32>,
+    /// Share of our packets the camp says it did not get, %.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loss_out_pct: Option<f32>,
+    /// Jitter of the voices arriving, ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jitter_ms: Option<u32>,
+}
+
+/// How often an app in voice sends its [`LinkReport`].
+pub const LINK_REPORT_SECS: u64 = 10;
+
 // ---- errors ----
 
 /// Machine-readable error code; the client maps it to a message.

@@ -171,8 +171,6 @@ pub struct OpenCamp {
     /// You.
     #[serde(rename = "self")]
     pub me: SelfInfo,
-    /// The server could not be reached; name and channels are the last known ones.
-    pub offline: bool,
     /// Chat id → the last `seq` read on this device (ADR-0044).
     pub read: BTreeMap<String, u64>,
 }
@@ -412,40 +410,39 @@ impl Camps {
             saved.current = Some(id);
         })?;
         self.sync_avatar(&camp.id).await;
-        Ok(self.opened(&camp, false))
+        Ok(self.opened(&camp))
     }
 
-    /// Opens a joined camp: refreshes its name and channels and makes it current. If the
-    /// camp is unreachable the last known state is returned with `offline: true`.
+    /// Opens a joined camp as this device last saw it and makes it current. Nothing here
+    /// waits for the camp: following it ([`Self::follow`]) brings the fresh state, says
+    /// whether it is reachable, and sends your avatar and name (ADR-0106).
     ///
     /// # Errors
     /// Unknown id, or the list cannot be saved.
-    pub async fn open(&self, id: &str) -> Result<OpenCamp, CampError> {
-        let mut camp = self.camp(id)?;
-        let fresh = camp.client()?.camp().await;
-        let offline = match fresh {
-            Ok(info) => {
-                camp.name = info.name;
-                camp.channels = info.channels;
-                false
-            }
-            Err(e) => {
-                eprintln!("[ourcamp] camp {} unreachable: {e}", camp.name);
-                true
-            }
-        };
-        self.update(|saved| {
-            if let Some(stored) = saved.camps.iter_mut().find(|c| c.id == camp.id) {
-                stored.name.clone_from(&camp.name);
-                stored.channels.clone_from(&camp.channels);
-            }
-            saved.current = Some(camp.id.clone());
-        })?;
-        if !offline {
-            self.sync_avatar(&camp.id).await;
-            self.sync_name(&camp.id).await;
+    pub fn open(&self, id: &str) -> Result<OpenCamp, CampError> {
+        let camp = self.camp(id)?;
+        self.update(|saved| saved.current = Some(camp.id.clone()))?;
+        Ok(self.opened(&camp))
+    }
+
+    /// Keeps the camp's name and channels from a snapshot, for the next open; writes only
+    /// when they changed, not on every snapshot.
+    fn remember(&self, id: &str, state: &CampState) {
+        let changed = self
+            .camp(id)
+            .is_ok_and(|c| c.name != state.name || c.channels != state.channels);
+        if !changed {
+            return;
         }
-        Ok(self.opened(&camp, offline))
+        let saved = self.update(|saved| {
+            if let Some(stored) = saved.camps.iter_mut().find(|c| c.id == id) {
+                stored.name.clone_from(&state.name);
+                stored.channels.clone_from(&state.channels);
+            }
+        });
+        if let Err(e) = saved {
+            eprintln!("[ourcamp] saving camp {id}: {e}");
+        }
     }
 
     /// Sets your name on this device, then on the open camp; the others get it when next
@@ -647,7 +644,7 @@ impl Camps {
         Ok(bytes)
     }
 
-    fn opened(&self, camp: &SavedCamp, offline: bool) -> OpenCamp {
+    fn opened(&self, camp: &SavedCamp) -> OpenCamp {
         OpenCamp {
             id: camp.id.clone(),
             name: camp.name.clone(),
@@ -657,7 +654,6 @@ impl Camps {
                 name: self.lock().display_name.clone(),
                 role: camp.role,
             },
-            offline,
             read: camp.read.clone(),
         }
     }
@@ -911,20 +907,45 @@ impl Camps {
         }
     }
 
+    /// Tells the open camp — the one voice is in — how our connection fares (ADR-0113). Only for
+    /// the owner's log: a camp older than that, or one out of reach, is simply not told.
+    pub async fn report_link(&self, report: oc_proto::LinkReport) {
+        let Some(id) = self.lock().current.clone() else {
+            return;
+        };
+        let Ok(camp) = self.camp(&id) else {
+            return;
+        };
+        let Ok(client) = camp.client() else {
+            return;
+        };
+        if let Err(ClientError::Api(ErrorCode::Unauthorized)) =
+            client.report_link(&camp.session(), &report).await
+        {
+            if let Ok(session) = self.relogin(&camp, &client).await {
+                let _ = client.report_link(&session, &report).await;
+            }
+        }
+    }
+
     /// Whether `id` is the open camp (the one voice can be in).
     pub fn is_current(&self, id: &str) -> bool {
         self.lock().current.as_deref() == Some(id)
     }
 
-    /// Leaves a camp: the camp forgets you, then this device forgets the camp. Returns
-    /// whether the camp heard it; when it is unreachable the camp is still dropped from
-    /// the list here, and the camp keeps you as a member until you leave again.
+    /// Leaves a camp: this device forgets the camp at once, then the camp is told to forget
+    /// you. Returns whether the camp heard it; when it is unreachable it keeps you as a
+    /// member until you leave again.
+    ///
+    /// The list does not wait for the camp: one that is gone may take seconds to time out
+    /// (ADR-0106).
     ///
     /// # Errors
     /// Unknown camp, or the camp list cannot be saved.
     pub async fn leave(&self, id: &str) -> Result<bool, CampError> {
         let camp = self.camp(id)?;
         let client = camp.client()?;
+        self.forget(id)?;
         let told = match client.leave(&camp.session()).await {
             Ok(()) => true,
             // The session expired: log in again (no invite — the camp knows this device)
@@ -943,7 +964,6 @@ impl Camps {
                 false
             }
         };
-        self.forget(id)?;
         Ok(told)
     }
 
@@ -1039,15 +1059,24 @@ impl Camps {
 
     async fn follow_loop(self: Arc<Self>, id: String) {
         let mut backoff = Duration::from_secs(1);
-        let mut was_online = false;
+        // An outage is logged once, not on every retry.
+        let mut logged = false;
         loop {
             match self.open_events(&id).await {
                 Ok(mut events) => {
                     backoff = Duration::from_secs(1);
+                    // Not on the way to opening: your avatar and name go once the camp
+                    // answers. Already sent, they cost no request (ADR-0106).
+                    let (camps, camp_id) = (Arc::clone(&self), id.clone());
+                    tauri::async_runtime::spawn(async move {
+                        camps.sync_avatar(&camp_id).await;
+                        camps.sync_name(&camp_id).await;
+                    });
                     while let Some(event) = events.next().await {
                         match event {
                             Ok(CampEvent::State(state)) => {
-                                was_online = true;
+                                logged = false;
+                                self.remember(&id, &state);
                                 self.notify(CampLive {
                                     camp_id: id.clone(),
                                     online: true,
@@ -1085,18 +1114,19 @@ impl Camps {
                         }
                     }
                 }
-                // Logged once per outage, not on every retry.
-                Err(e) if was_online => eprintln!("[ourcamp] camp events: {e}"),
+                Err(e) if !logged => {
+                    logged = true;
+                    eprintln!("[ourcamp] camp events: {e}");
+                }
                 Err(_) => {}
             }
-            if was_online {
-                was_online = false;
-                self.notify(CampLive {
-                    camp_id: id.clone(),
-                    online: false,
-                    state: None,
-                });
-            }
+            // Said after every failed try, not once: the camp opens without waiting, and the
+            // first word may come before the window takes it for the open camp (ADR-0106).
+            self.notify(CampLive {
+                camp_id: id.clone(),
+                online: false,
+                state: None,
+            });
             tokio::time::sleep(backoff).await;
             backoff = (backoff * 2).min(MAX_BACKOFF);
         }
@@ -1488,7 +1518,6 @@ mod tests {
                 "roles come from the owner, not links"
             );
             assert_eq!(opened.me.user_id, camps.user_id());
-            assert!(!opened.offline);
 
             // Restart: the camp, the name and the current choice survive.
             drop(camps);
@@ -1497,7 +1526,7 @@ mod tests {
             assert_eq!(list.display_name, "Дима");
             assert_eq!(list.camps.len(), 1);
             assert_eq!(list.current.as_deref(), Some(opened.id.as_str()));
-            let reopened = camps.open(&opened.id).await.unwrap();
+            let reopened = camps.open(&opened.id).unwrap();
             assert_eq!(reopened.channels, opened.channels);
 
             let access = camps.room_access(&opened.id, "c0").await.unwrap();
@@ -1524,7 +1553,7 @@ mod tests {
             let (server, server_dir) = camp("invite").await;
             let host_dir = temp_dir("invite-host");
             let friend_dir = temp_dir("invite-friend");
-            let host = Camps::load(&host_dir).unwrap();
+            let host = Arc::new(Camps::load(&host_dir).unwrap());
             let opened = host
                 .join(&server.links.join.to_string(), "Дима")
                 .await
@@ -1536,11 +1565,26 @@ mod tests {
             assert_eq!(joined.me.role, Role::Member);
             assert_ne!(joined.me.user_id, opened.me.user_id, "a different device");
 
-            // The camp goes down: it still opens from cache, flagged offline.
+            // The camp goes down: it still opens from cache, at once, and following it says
+            // it is offline though it was never online meanwhile (ADR-0106).
             server.stop().await;
-            let offline = host.open(&opened.id).await.unwrap();
-            assert!(offline.offline);
+            let (said, mut heard) = tokio::sync::mpsc::unbounded_channel();
+            host.set_state_listener(Arc::new(move |live| {
+                let _ = said.send(live);
+            }));
+            let started = std::time::Instant::now();
+            let offline = host.open(&opened.id).unwrap();
+            assert!(
+                started.elapsed() < Duration::from_millis(500),
+                "no network on the way"
+            );
             assert_eq!(offline.channels, opened.channels);
+            host.follow(&opened.id);
+            let live = tokio::time::timeout(Duration::from_secs(10), heard.recv())
+                .await
+                .expect("a word within the connect timeout")
+                .unwrap();
+            assert!(!live.online && live.state.is_none());
 
             host.forget(&opened.id).unwrap();
             assert!(host.list().camps.is_empty());
@@ -1765,7 +1809,7 @@ mod tests {
             let (first, first_dir) = camp("name-1").await;
             let (second, second_dir) = camp("name-2").await;
             let dir = temp_dir("name-lena");
-            let lena = Camps::load(&dir).unwrap();
+            let lena = Arc::new(Camps::load(&dir).unwrap());
             let in_second = lena
                 .join(&second.links.join.to_string(), "Лена")
                 .await
@@ -1804,12 +1848,15 @@ mod tests {
                 "not yet"
             );
 
-            let opened = lena.open(&in_second.id).await.unwrap();
+            // As the app opens a camp: the name goes once following it reaches the camp.
+            let opened = lena.open(&in_second.id).unwrap();
             assert_eq!(opened.me.name, "Елена");
+            lena.follow(&in_second.id);
             assert!(
                 called(&second, &in_second.me.user_id, "Елена").await,
                 "when opened"
             );
+            lena.unfollow();
 
             first.stop().await;
             second.stop().await;

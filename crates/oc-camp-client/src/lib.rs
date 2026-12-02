@@ -367,6 +367,21 @@ impl CampClient {
             .await
     }
 
+    /// Tells the camp how this member's connection fares, for the owner's log (ADR-0113).
+    /// A camp older than that answers [`ErrorCode::NotFound`].
+    ///
+    /// # Errors
+    /// [`ErrorCode::Unauthorized`], [`ErrorCode::NotFound`].
+    pub async fn report_link(
+        &self,
+        session: &Session,
+        report: &oc_proto::LinkReport,
+    ) -> Result<(), ClientError> {
+        self.http
+            .post_no_content("/api/v1/link", &session.token, report)
+            .await
+    }
+
     /// Renames this member (ADR-0057).
     ///
     /// # Errors

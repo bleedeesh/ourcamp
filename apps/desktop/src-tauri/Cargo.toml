@@ -1,6 +1,6 @@
 [package]
 name = "ourcamp-desktop"
-version = "0.1.5"
+version = "0.1.6"
 description = "OurCamp desktop client"
 edition.workspace = true
 rust-version.workspace = true
@@ -49,6 +49,7 @@ windows = { version = "0.62", features = [
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Performance",
+  "Win32_System_Power",
   "Win32_System_Threading",
   "Win32_System_LibraryLoader",
   "Win32_System_Variant",

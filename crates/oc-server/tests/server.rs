@@ -1992,6 +1992,27 @@ async fn streams_past_the_owners_limit_are_refused() {
     camp.stop().await;
 }
 
+/// Members' apps tell the camp of their connections, for the owner's log (ADR-0113).
+#[tokio::test]
+async fn members_report_their_link_and_strangers_cannot() {
+    let (camp, client, lena, _bob) = camp_with_two().await;
+    let report = oc_proto::LinkReport {
+        grade: oc_proto::LinkGrade::Poor,
+        rtt_ms: Some(180),
+        loss_in_pct: Some(7.5),
+        loss_out_pct: None,
+        jitter_ms: Some(12),
+    };
+    client.report_link(&lena, &report).await.unwrap();
+    let stranger = oc_camp_client::Session::restore("AAAA".into(), "x".into(), Role::Member);
+    let refused = client.report_link(&stranger, &report).await.unwrap_err();
+    assert!(
+        matches!(refused, ClientError::Api(ErrorCode::Unauthorized)),
+        "{refused:?}"
+    );
+    camp.stop().await;
+}
+
 // ---- what the server window watches ----
 
 /// The window follows `camp_state` and `ports` until they close, which it takes for the

@@ -190,6 +190,15 @@ pub async fn sound_set_talk_key(
     engine(&state)?.set_talk_key(key).await
 }
 
+/// The key that turns the microphone off and on; none takes it away (ADR-0105).
+#[tauri::command]
+pub async fn sound_set_mute_key(
+    state: State<'_, EngineState>,
+    key: Option<crate::audio::hotkeys::Hotkey>,
+) -> Result<crate::audio::engine::SoundView, String> {
+    engine(&state)?.set_mute_key(key).await
+}
+
 /// The noise suppression and the echo cancellation.
 #[tauri::command]
 pub async fn sound_set_processing(
@@ -385,15 +394,15 @@ pub async fn camp_join(
     Ok(camp)
 }
 
-/// Opens a joined camp (fresh channels, or the cached ones if it is offline).
+/// Opens a joined camp as last seen; following it brings the fresh state (ADR-0106).
 #[tauri::command]
-pub async fn camp_open(
+pub fn camp_open(
     state: State<'_, CampsState>,
     engine_state: State<'_, EngineState>,
     id: String,
 ) -> Result<OpenCamp, String> {
     let camps = camps(&state)?;
-    let camp = camps.open(&id).await?;
+    let camp = camps.open(&id)?;
     camps.follow(&camp.id);
     if let Ok(engine) = engine(&engine_state) {
         engine.set_self_id(&camp.me.user_id);

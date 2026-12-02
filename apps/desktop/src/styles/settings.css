@@ -121,6 +121,16 @@
   color: var(--accent-text);
 }
 
+/* The mute key and, once there is one, the button that takes it away (ADR-0105). */
+.settings-key {
+  display: flex;
+  gap: 8px;
+}
+
+.settings-key__clear {
+  color: var(--text-muted);
+}
+
 /* A switch, as in the mockup's screen 13. */
 .settings-switch {
   min-height: 44px;

@@ -19,6 +19,7 @@ use oc_audio::mixer::{Layout, MixerControl, MixerError, SourceInput, SourceStatu
 use super::devices::{
     self, Alarm, CuePrefs, Listing, MicMode, SoundPrefs, TalkKey, TALK_KEY_WORKS,
 };
+use super::hotkeys::{self, Hotkey, HotkeyControl};
 use super::output::{self, DeviceLatency, Output};
 use super::synthetic::SyntheticVoices;
 use super::SourceKey;
@@ -80,6 +81,9 @@ pub type DisconnectListener = Arc<dyn Fn(Ended) + Send + Sync>;
 /// Receives the connection's quality and ping while in a channel (ADR-0030).
 pub type LinkListener = Arc<dyn Fn(Link) + Send + Sync>;
 
+/// Receives what the camp is told of the connection, for its log (ADR-0113).
+pub type LinkReportListener = Arc<dyn Fn(oc_proto::LinkReport) + Send + Sync>;
+
 /// Receives how your own stream is going (ADR-0054).
 pub type StreamListener = Arc<dyn Fn(OwnStream) + Send + Sync>;
 
@@ -97,6 +101,7 @@ pub struct SoundView {
     pub mic_mode: MicMode,
     pub voice_threshold: f32,
     pub talk_key: Option<TalkKey>,
+    pub mute_key: Option<Hotkey>,
     /// A key can be read on this system.
     pub talk_key_works: bool,
     pub noise_suppression: bool,
@@ -184,6 +189,7 @@ struct Live {
     self_id: String,
     disconnect_listener: Option<DisconnectListener>,
     link_listener: Option<LinkListener>,
+    link_report_listener: Option<LinkReportListener>,
     stream_listener: Option<StreamListener>,
     /// Local volume of the sound of streams, percent; the viewer's page sets it.
     stream_volume: f32,
@@ -196,6 +202,8 @@ struct Live {
     sound_dir: Option<PathBuf>,
     /// One for the engine's life: every microphone opened reads it.
     control: Arc<MicControl>,
+    /// One for the engine's life: the thread watching the mute key reads it (ADR-0105).
+    hotkeys: Arc<HotkeyControl>,
     /// The settings' bar is on screen (ADR-0069). Outside a channel it needs a microphone of
     /// its own, `check`, which sends nothing; a channel's takes over while there is one.
     checking: bool,
@@ -281,6 +289,7 @@ impl Live {
         self.control.set_threshold(self.sound.voice_threshold);
         self.control
             .set_processing(self.sound.noise_suppression, self.sound.echo_cancellation);
+        self.hotkeys.set_mute(self.sound.mute_key.as_ref());
     }
 }
 
@@ -382,6 +391,7 @@ impl Engine {
                 listener: None,
                 disconnect_listener: None,
                 link_listener: None,
+                link_report_listener: None,
                 stream_listener: None,
                 stream_volume: 100.0,
                 link: LinkRelay::default(),
@@ -393,6 +403,7 @@ impl Engine {
                 sound: SoundPrefs::default(),
                 sound_dir: None,
                 control: Arc::default(),
+                hotkeys: Arc::default(),
                 checking: false,
                 check: None,
                 alarm,
@@ -454,6 +465,7 @@ impl Engine {
             mic_mode: live.sound.mic_mode,
             voice_threshold: live.sound.voice_threshold,
             talk_key: live.sound.talk_key.clone(),
+            mute_key: live.sound.mute_key.clone(),
             talk_key_works: TALK_KEY_WORKS,
             noise_suppression: live.sound.noise_suppression,
             echo_cancellation: live.sound.echo_cancellation,
@@ -579,6 +591,28 @@ impl Engine {
         }
         self.save_sound();
         Ok(self.sound_view(listing))
+    }
+
+    /// Chooses the key that turns the microphone off and on; none takes it away (ADR-0105).
+    ///
+    /// # Errors
+    /// If the task asking the system died.
+    pub async fn set_mute_key(&self, key: Option<Hotkey>) -> Result<SoundView, EngineError> {
+        let listing = listing().await?;
+        {
+            let mut live = self.lock();
+            live.sound.mute_key = key;
+            live.apply_mic();
+        }
+        self.save_sound();
+        Ok(self.sound_view(listing))
+    }
+
+    /// Starts watching the mute key where a key can be read. Once, for the app's life.
+    pub fn watch_mute_key(&self, on_press: impl Fn() + Send + 'static) {
+        if TALK_KEY_WORKS {
+            hotkeys::watch(Arc::clone(&self.lock().hotkeys), on_press);
+        }
     }
 
     /// Turns the noise suppression and the echo cancellation on or off (ADR-0072).
@@ -885,6 +919,10 @@ impl Engine {
         self.lock().link_listener = Some(listener);
     }
 
+    pub fn set_link_report_listener(&self, listener: LinkReportListener) {
+        self.lock().link_report_listener = Some(listener);
+    }
+
     pub fn set_stream_listener(&self, listener: StreamListener) {
         self.lock().stream_listener = Some(listener);
     }
@@ -1129,6 +1167,10 @@ impl Engine {
             let serial = live.next_stream;
             // Leaving takes `transitions` too, so the session is the same one.
             if let Some(session) = live.session.as_mut() {
+                // Your own window, left open, shows the stream again (ADR-0112).
+                if let Some(viewer) = session.viewer.as_ref().filter(|v| v.is_own()) {
+                    viewer.own_stream(stream.preview());
+                }
                 session.stream = Some(Outgoing { serial, stream });
             }
             live.announce_stream(true, note);
@@ -1201,7 +1243,7 @@ impl Engine {
         name: String,
     ) -> Result<(), String> {
         let _transition = self.transitions.lock().await;
-        let (room, previous) = {
+        let room = {
             let mut live = self.lock();
             let session = live.session.as_mut().ok_or(oc_i18n::tr!(
                 "Сначала зайдите в канал",
@@ -1211,12 +1253,20 @@ impl Engine {
                 viewer.raise();
                 return Ok(());
             }
-            (
-                (session.room.room(), session.room.stun()),
-                session.viewer.take(),
-            )
+            let room = session.room.room();
+            // Your own stream comes from its pictures, with no connection (ADR-0112).
+            let own = if room.local_participant().identity().as_str() == user_id {
+                let stream = session
+                    .stream
+                    .as_ref()
+                    .ok_or(oc_i18n::tr!("Ваш стрим не идёт", "Your stream isn’t on"))?;
+                Some(stream.stream.preview())
+            } else {
+                None
+            };
+            ((room, session.room.stun()), session.viewer.take(), own)
         };
-        let (room, stun) = room;
+        let ((room, stun), previous, own) = room;
         if let Some(previous) = previous {
             previous.close().await;
         }
@@ -1229,13 +1279,14 @@ impl Engine {
         let outlet = StreamOutlet {
             live: Arc::downgrade(&self.live),
         };
-        let viewer = match Viewer::start(room, stun, user_id, name, window.clone(), outlet).await {
-            Ok(viewer) => viewer,
-            Err(e) => {
-                let _ = window.destroy();
-                return Err(e);
-            }
-        };
+        let viewer =
+            match Viewer::start(room, stun, user_id, name, window.clone(), outlet, own).await {
+                Ok(viewer) => viewer,
+                Err(e) => {
+                    let _ = window.destroy();
+                    return Err(e);
+                }
+            };
         // Leaving takes `transitions` too, so the session is the same one.
         let mut live = self.lock();
         match live.session.as_mut() {
@@ -1490,6 +1541,20 @@ impl RoomHost for Host {
             &live.link_listener,
         ) {
             listener(link);
+        }
+    }
+
+    fn link_report(&self, report: oc_proto::LinkReport) {
+        let Some(live) = self.live.upgrade() else {
+            return;
+        };
+        let live = lock(&live);
+        // Only the session in use speaks for us: an old one may still be closing.
+        if live.session.as_ref().map(|s| s.id) != Some(self.session_id) {
+            return;
+        }
+        if let Some(listener) = &live.link_report_listener {
+            listener(report);
         }
     }
 

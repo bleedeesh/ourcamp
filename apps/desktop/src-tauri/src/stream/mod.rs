@@ -17,6 +17,8 @@ mod mf;
 mod pace;
 #[cfg(windows)]
 mod pipeline;
+#[cfg(windows)]
+mod preview;
 
 #[cfg(windows)]
 mod sound;
@@ -131,10 +133,6 @@ pub(crate) const LIGHT_TRACK: &str = "screen-light";
     )
 )]
 pub(crate) const STREAM_SOURCE: livekit::track::TrackSource = livekit::track::TrackSource::Camera;
-/// A member's attribute: whose light layer they need. The streamer encodes it only then.
-#[cfg(windows)]
-pub(crate) const ASK_LIGHT: &str = "oc.light";
-
 /// What a viewer gets when their line cannot carry the stream (ADR-0065).
 #[cfg(windows)]
 pub(crate) const fn light_quality(quality: StreamQuality) -> StreamQuality {
@@ -276,8 +274,8 @@ pub struct ViewStatus {
     pub watchers: Vec<String>,
     /// The stream comes with sound.
     pub sound: bool,
-    /// Your line cannot carry the stream, so a lighter picture comes (ADR-0065).
-    pub reduced: bool,
+    /// No direct connection to the streamer this time; another is being tried (ADR-0110).
+    pub unreachable: bool,
 }
 
 /// Until step 6 of M6: everything but Windows says so and streams nothing.
@@ -300,6 +298,9 @@ mod other {
         )
         .to_owned()
     }
+
+    /// Your own stream's pictures (ADR-0112); there are none here.
+    pub struct Preview;
 
     pub struct ScreenStream;
 
@@ -341,6 +342,11 @@ mod other {
             Arc::default()
         }
 
+        pub fn preview(&self) -> Arc<Preview> {
+            let Self = self;
+            Arc::new(Preview)
+        }
+
         #[allow(clippy::unused_async, reason = "the same signature as on Windows")]
         pub async fn stop(self) {}
     }
@@ -356,6 +362,7 @@ mod other {
             _name: String,
             _window: WebviewWindow,
             _outlet: StreamOutlet,
+            _own: Option<Arc<Preview>>,
         ) -> impl Future<Output = Result<Self, String>> {
             std::future::ready(Err(later()))
         }
@@ -376,6 +383,15 @@ mod other {
         }
 
         pub fn raise(&self) {
+            let Self = self;
+        }
+
+        pub fn is_own(&self) -> bool {
+            let Self = self;
+            false
+        }
+
+        pub fn own_stream(&self, _preview: Arc<Preview>) {
             let Self = self;
         }
 

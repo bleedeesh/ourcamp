@@ -269,9 +269,8 @@ impl Camps {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
             .filter(|live| live.camp_id == id);
-        let offline = live.as_ref().is_some_and(|live| !live.online);
         Some(ChatContext {
-            camp: self.opened(&camp, offline),
+            camp: self.opened(&camp),
             live,
         })
     }

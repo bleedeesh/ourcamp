@@ -53,6 +53,14 @@ export class FakeEngine implements VoiceEngine {
   stopStream() {
     return this.#record("stopStream");
   }
+  #muteKey: (() => void) | null = null;
+  onMuteKey(listener: () => void) {
+    this.#muteKey = listener;
+    return () => (this.#muteKey = null);
+  }
+  pressMuteKey() {
+    this.#muteKey?.();
+  }
   #stream: ((s: OwnStream) => void) | null = null;
   onStream(listener: (s: OwnStream) => void) {
     this.#stream = listener;

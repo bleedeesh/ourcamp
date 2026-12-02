@@ -3,9 +3,12 @@ import { test } from "node:test";
 
 import {
   AS_IN_SYSTEM,
+  clashes,
   deviceChoice,
   deviceOptions,
   deviceValue,
+  hotkeyFromMouse,
+  hotkeyFromPress,
   MAX_THRESHOLD_DB,
   meterPercent,
   MIN_THRESHOLD_DB,
@@ -32,6 +35,47 @@ test("only the side buttons of a mouse can be a talk key", () => {
   assert.deepEqual(talkKeyFromMouse(3), { code: 5, label: "Кнопка мыши 4" });
   assert.deepEqual(talkKeyFromMouse(4), { code: 6, label: "Кнопка мыши 5" });
   for (const button of [0, 1, 2]) assert.equal(talkKeyFromMouse(button), null);
+});
+
+const NONE = { ctrl: false, shift: false, alt: false };
+const CTRL = { ...NONE, ctrl: true };
+
+test("a combination is named in the usual order (ADR-0105)", () => {
+  assert.deepEqual(hotkeyFromPress("KeyM", 0x4d, { ctrl: true, shift: true, alt: false }), {
+    code: 0x4d,
+    ctrl: true,
+    shift: true,
+    alt: false,
+    label: "Ctrl+Shift+M",
+  });
+  assert.equal(hotkeyFromPress("Numpad0", 0x60, { ...NONE, alt: true })?.label, "Alt+Num 0");
+});
+
+test("a key that types needs a modifier, an F-key does not", () => {
+  assert.equal(hotkeyFromPress("KeyM", 0x4d, NONE), null);
+  assert.equal(hotkeyFromPress("Space", 0x20, NONE), null);
+  assert.equal(hotkeyFromPress("F9", 0x78, NONE)?.label, "F9");
+  assert.equal(hotkeyFromPress("Pause", 0x13, NONE)?.label, "Pause");
+  assert.equal(hotkeyFromPress("KeyM", 0x4d, CTRL)?.label, "Ctrl+M");
+});
+
+test("a modifier alone is only the start of a combination", () => {
+  assert.equal(hotkeyFromPress("ControlLeft", 0x11, CTRL), null);
+  assert.equal(hotkeyFromPress("AltRight", 0x12, { ...NONE, alt: true }), null);
+  assert.equal(hotkeyFromPress("MetaLeft", 0x5b, CTRL), null);
+});
+
+test("only a side mouse button can be the mute key, with modifiers too", () => {
+  assert.equal(hotkeyFromMouse(0, CTRL), null);
+  assert.equal(hotkeyFromMouse(3, NONE)?.label, "Кнопка мыши 4");
+  assert.deepEqual(hotkeyFromMouse(4, CTRL), { code: 6, ctrl: true, shift: false, alt: false, label: "Ctrl+Кнопка мыши 5" });
+});
+
+test("the mute key may not share its key with the talk key, whatever the modifiers", () => {
+  const ctrlV = hotkeyFromPress("KeyV", 0x56, CTRL)!;
+  assert.equal(clashes(ctrlV, { code: 0x56, label: "V" }), true, "holding Ctrl+V holds V");
+  assert.equal(clashes(ctrlV, { code: 0x7c, label: "F13" }), false);
+  assert.equal(clashes(ctrlV, null), false);
 });
 
 test("the bar covers the thresholds on offer and no more", () => {

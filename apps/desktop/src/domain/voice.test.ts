@@ -95,6 +95,19 @@ test("deafen mutes the mic and undeafen restores the previous mic state", async 
   assert.ok(engine.calls.includes("deaf:true"));
 });
 
+test("the mute key does what the button does, until the controller is gone (ADR-0105)", async () => {
+  const { engine, voice } = setup();
+  engine.pressMuteKey();
+  assert.equal(voice.store.get().micMuted, true);
+  await Promise.resolve();
+  assert.ok(engine.calls.includes("mic:true"));
+  engine.pressMuteKey();
+  assert.equal(voice.store.get().micMuted, false);
+  voice.dispose();
+  engine.pressMuteKey();
+  assert.equal(voice.store.get().micMuted, false, "no one listens any more");
+});
+
 test("unmuting while deafened undeafens too", async () => {
   const { voice } = setup();
   await voice.toggleDeafen();
@@ -200,12 +213,13 @@ test("watching a stream in another channel comes over first", async () => {
   assert.ok(engine.calls.length > 1, "the room changed first");
 });
 
-test("your own stream does not open, and nothing moves you", async () => {
+test("your own stream opens where you are, and nothing moves you", async () => {
   const { engine, voice } = setup();
   await voice.join("lobby");
   engine.calls.length = 0;
-  await voice.watchStream(voice.store.get().selfId, "afk");
-  assert.deepEqual(engine.calls, []);
+  const selfId = voice.store.get().selfId;
+  await voice.watchStream(selfId, "afk");
+  assert.deepEqual(engine.calls, [`watch:${selfId}`]);
   assert.equal(voice.store.get().channelId, "lobby");
 });
 
