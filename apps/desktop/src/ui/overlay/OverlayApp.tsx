@@ -5,6 +5,7 @@ import { subscribe } from "@ourcamp/ui/tauri-events.ts";
 import {
   fitRows,
   overlayPeople,
+  ownSpeaking,
   PREFS_EVENT,
   SELF_EVENT,
   SENDING_EVENT,
@@ -34,6 +35,7 @@ const engine: VoiceEngine = isTauri() ? new TauriEngine() : new DemoEngine(DEMO_
 /** A browser has no Rust: the layout with a stream going, for the demo. */
 const DEMO_NOW: OverlayNow = {
   corner: "topRight",
+  hidePeople: false,
   own: { micMuted: false, deafened: false },
   streaming: true,
   participants: {
@@ -52,6 +54,7 @@ export function OverlayApp() {
   const camp = useCampNow(api);
   const avatars = useCampAvatars(api, camp.id);
   const [corner, setCorner] = useState<Corner>("topRight");
+  const [hidePeople, setHidePeople] = useState(false);
   const [own, setOwn] = useState<OwnVoice>({ micMuted: false, deafened: false });
   const [participants, setParticipants] = useState<ParticipantsUpdate | null>(null);
   const [levels, setLevels] = useState<readonly MemberLevel[]>([]);
@@ -62,6 +65,7 @@ export function OverlayApp() {
   useEffect(() => {
     const take = (now: OverlayNow) => {
       setCorner(now.corner);
+      setHidePeople(now.hidePeople);
       setOwn(now.own);
       setStreaming(now.streaming);
       // An event may have come first: it is newer.
@@ -81,7 +85,10 @@ export function OverlayApp() {
       stops.push(
         subscribe<OwnVoice>(SELF_EVENT, setOwn),
         subscribe<SendingNow | null>(SENDING_EVENT, setSending),
-        subscribe<OverlayPrefs>(PREFS_EVENT, (prefs) => setCorner(prefs.corner)),
+        subscribe<OverlayPrefs>(PREFS_EVENT, (prefs) => {
+          setCorner(prefs.corner);
+          setHidePeople(prefs.hidePeople);
+        }),
       );
       void invoke<OverlayNow>("overlay_now").then(take, () => {});
     } else {
@@ -101,7 +108,8 @@ export function OverlayApp() {
   }, []);
 
   const people = useMemo(() => overlayPeople(participants, levels, camp.state, own), [participants, levels, camp.state, own]);
-  const rows = fitRows(people);
+  const rows = fitRows(hidePeople ? [] : people);
+  const talking = ownSpeaking(participants, levels, own);
   const bars = signalBars(link);
 
   return (
@@ -109,7 +117,12 @@ export function OverlayApp() {
       <div className="overlay" data-corner={corner}>
         <div className="overlay__card">
           <div className="overlay__self">
-            <span className="overlay__state" data-off={own.micMuted || undefined} aria-label={own.micMuted ? "Микрофон выключен" : "Микрофон включён"}>
+            <span
+              className="overlay__state"
+              data-off={own.micMuted || undefined}
+              data-speaking={talking || undefined}
+              aria-label={own.micMuted ? "Микрофон выключен" : "Микрофон включён"}
+            >
               <Icon name={own.micMuted ? "micOff" : "mic"} size={14} />
             </span>
             <span className="overlay__state" data-off={own.deafened || undefined} aria-label={own.deafened ? "Звук выключен" : "Звук включён"}>

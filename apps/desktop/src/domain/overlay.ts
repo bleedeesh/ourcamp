@@ -18,6 +18,8 @@ export type Corner = "topLeft" | "topRight" | "bottomLeft" | "bottomRight";
 export interface OverlayPrefs {
   readonly enabled: boolean;
   readonly corner: Corner;
+  /** Only your microphone, sound and stream: no one's names over the game. */
+  readonly hidePeople: boolean;
 }
 
 /** Your microphone and sound, as `OwnVoice` in Rust. */
@@ -35,6 +37,7 @@ export interface SendingNow {
 /** The state of the moment, for a window that has just opened (`overlay_now`). */
 export interface OverlayNow {
   readonly corner: Corner;
+  readonly hidePeople: boolean;
   readonly own: OwnVoice;
   readonly streaming: boolean;
   readonly participants: ParticipantsUpdate | null;
@@ -121,4 +124,10 @@ export function signalText(link: LinkStatus | null): string {
   const ping = link.rttMs === null ? "" : `, ${link.rttMs} мс`;
   const words = { excellent: "отличная", good: "хорошая", poor: "слабая", lost: "потеряна" } as const;
   return `Связь: ${words[link.quality]}${ping}`;
+}
+
+/** Your microphone's icon lights up while the others hear you: speaking, and not muted. */
+export function ownSpeaking(participants: ParticipantsUpdate | null, levels: readonly MemberLevel[], own: OwnVoice): boolean {
+  if (!participants || own.micMuted) return false;
+  return levels.some((l) => l.userId === participants.selfId && l.speaking);
 }

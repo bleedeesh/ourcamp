@@ -191,9 +191,6 @@ impl VoiceRoom {
             }
         }
 
-        // Participants already in the room were announced before we subscribed to
-        // events; report them once up front.
-        host.members_changed(members(&room));
         // The event handler tells the link watcher of every drop and return, each in turn: a
         // drop shorter than a measurement still reaches the panel.
         let (relink, drops) = tokio::sync::mpsc::unbounded_channel();
@@ -628,8 +625,13 @@ async fn handle_events(
     relink: tokio::sync::mpsc::UnboundedSender<bool>,
 ) {
     let mut voices: HashMap<String, Voice> = HashMap::new();
+    // Participants already in the room were announced before we subscribed to events: one
+    // look, reported up front and kept as what the host knows. Two looks (one to report, one
+    // to compare with) let someone coming in between count as told and never be reported.
     let mut last_members = members(&room);
-    let mut cues = RoomCues::new(identities(&room));
+    host.members_changed(last_members.clone());
+    // Those already here when we came are no news for the sounds either.
+    let mut cues = RoomCues::new(last_members.iter().map(|m| m.user_id.clone()));
     let stop_voice = |voices: &mut HashMap<String, Voice>, user_id: &str| {
         if voices.remove(user_id).is_some() {
             host.voice_stopped(user_id);

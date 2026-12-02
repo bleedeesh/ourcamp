@@ -52,6 +52,8 @@ pub enum Corner {
 pub struct OverlayPrefs {
     pub enabled: bool,
     pub corner: Corner,
+    /// Only your microphone, sound and stream: no one's names over the game.
+    pub hide_people: bool,
 }
 
 impl Default for OverlayPrefs {
@@ -60,6 +62,7 @@ impl Default for OverlayPrefs {
         Self {
             enabled: true,
             corner: Corner::TopRight,
+            hide_people: false,
         }
     }
 }
@@ -306,6 +309,7 @@ pub fn spawn_counter(app: AppHandle, engine: Engine) {
 #[serde(rename_all = "camelCase")]
 pub struct OverlayNow {
     pub corner: Corner,
+    pub hide_people: bool,
     pub own: OwnVoice,
     pub streaming: bool,
     /// Who is in the channel and how the connection is, as last sent.
@@ -325,8 +329,10 @@ pub fn overlay_now(
 ) -> Result<OverlayNow, String> {
     let engine = crate::commands::engine(&state)?;
     let (mic_muted, deafened) = engine.own_voice();
+    let prefs = overlay.prefs();
     Ok(OverlayNow {
-        corner: overlay.prefs().corner,
+        corner: prefs.corner,
+        hide_people: prefs.hide_people,
         own: OwnVoice {
             mic_muted,
             deafened,
@@ -355,7 +361,7 @@ pub async fn overlay_set(
 ) -> Result<OverlayPrefs, String> {
     let saved = overlay.set(prefs);
     sync(&app).await;
-    // The page lays itself out in its corner.
+    // The page lays itself out in its corner, with or without the people.
     let _ = app.emit_to(OVERLAY, PREFS_EVENT, prefs);
     saved.map(|()| prefs)
 }
@@ -406,9 +412,20 @@ mod tests {
         let chosen = OverlayPrefs {
             enabled: false,
             corner: Corner::BottomRight,
+            hide_people: true,
         };
         Overlay::load(Some(dir.clone())).set(chosen).unwrap();
         assert_eq!(Overlay::load(Some(dir.clone())).prefs(), chosen);
+        // A file from before the switch keeps what it had, the rest is the default.
+        std::fs::write(dir.join(FILE), br#"{"enabled":false,"corner":"topLeft"}"#).unwrap();
+        assert_eq!(
+            Overlay::load(Some(dir.clone())).prefs(),
+            OverlayPrefs {
+                enabled: false,
+                corner: Corner::TopLeft,
+                hide_people: false,
+            }
+        );
         std::fs::write(dir.join(FILE), b"{oops").unwrap();
         assert_eq!(
             Overlay::load(Some(dir.clone())).prefs(),

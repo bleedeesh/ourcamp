@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CampState } from "../engine/camp-api.ts";
 import type { ParticipantsUpdate } from "../engine/engine.ts";
-import { fitRows, overlayPeople, sendingText, signalBars, signalText } from "./overlay.ts";
+import { fitRows, overlayPeople, ownSpeaking, sendingText, signalBars, signalText } from "./overlay.ts";
 
 const room: ParticipantsUpdate = {
   selfId: "me",
@@ -43,6 +43,14 @@ test("a ring only for those the others can hear", () => {
   const muted = overlayPeople(room, levels, state, { micMuted: true, deafened: false });
   assert.equal(muted[0]?.speaking, false);
   assert.equal(muted[0]?.micMuted, true);
+});
+
+test("your microphone lights up only while the others hear you", () => {
+  const open = { micMuted: false, deafened: false };
+  assert.equal(ownSpeaking(room, [talking("me")], open), true);
+  assert.equal(ownSpeaking(room, [talking("anya")], open), false);
+  assert.equal(ownSpeaking(room, [talking("me")], { micMuted: true, deafened: false }), false);
+  assert.equal(ownSpeaking(null, [talking("me")], open), false);
 });
 
 test("rows past the limit become +N, never +1", () => {
