@@ -6,6 +6,7 @@
 //! layer comes through the room (ADR-0081).
 
 mod arrivals;
+mod awake;
 mod render;
 mod surface;
 
@@ -36,6 +37,7 @@ use super::{ViewStatus, ASK_LIGHT, LIGHT_TRACK, STREAM_SOURCE};
 use crate::audio::engine::StreamOutlet;
 use crate::voice::room::{play, AbortOnDrop, REMOTE_QUEUE_FRAMES};
 use arrivals::Arrivals;
+use awake::KeepDisplayOn;
 use render::Painter;
 use surface::{Input, VideoSurface};
 /// The numbers of the panel for the viewer's page. Must match `STREAM_VIEW_EVENT` in
@@ -373,6 +375,8 @@ fn render_thread(
             return;
         }
     };
+    // Watching is not input: the screen must not go dark as if nobody were there.
+    let _awake = KeepDisplayOn::new();
     loop {
         let (picture, size) = {
             let mut mailbox = shared
