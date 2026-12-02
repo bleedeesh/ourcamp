@@ -194,6 +194,69 @@ mod tests {
         );
     }
 
+    /// What `pump` in `pipeline.rs` sends of `frames` until `end`: each frame the pace takes,
+    /// and a repeat when none came for one and a half intervals, through the pace too.
+    fn with_repeats(fps: u32, frames: &[Instant], end: Instant) -> Vec<Instant> {
+        let mut pace = Pace::new(fps);
+        let interval = pace.interval();
+        let mut out = Vec::new();
+        let mut repeat_at = frames[0] + interval * 3 / 2;
+        let mut next = frames.iter().peekable();
+        loop {
+            let frame = next.peek().copied().copied();
+            match frame {
+                Some(at) if at <= repeat_at => {
+                    next.next();
+                    if pace.offer(at) {
+                        out.push(at);
+                        repeat_at = at + interval * 3 / 2;
+                    }
+                }
+                _ if repeat_at >= end => return out,
+                _ => {
+                    let now = repeat_at;
+                    if pace.offer(now) {
+                        out.push(now);
+                        repeat_at = now + interval;
+                    } else {
+                        repeat_at = now + interval / 2;
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn repeats_do_not_take_the_stream_past_its_rate() {
+        // A desktop on a 144 Hz screen: a frame when something changes, 7 to 50 ms apart,
+        // about 70 a second — what the streamer's report showed with 64–72 sent a second.
+        let start = Instant::now() + Duration::from_secs(1);
+        let mut at = start;
+        let frames: Vec<Instant> = (0..2_100_u64)
+            .map(|n| {
+                let mut x = n.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                x ^= x >> 29;
+                let gap = if x % 5 == 0 { 25 + x % 26 } else { 7 + x % 7 };
+                at += Duration::from_millis(gap);
+                at
+            })
+            .collect();
+        let end = *frames.last().unwrap();
+        let sent = with_repeats(60, &frames, end);
+        let seconds = end.duration_since(start).as_secs_f64();
+        let fps = sent.len() as f64 / seconds;
+        assert!(fps <= 60.5, "{fps}");
+        assert!(fps >= 55.0, "{fps}");
+    }
+
+    #[test]
+    fn a_still_source_is_still_repeated() {
+        // One frame, then nothing for a second: a viewer coming in still gets pictures.
+        let start = Instant::now() + Duration::from_secs(1);
+        let sent = with_repeats(60, &[start], start + Duration::from_secs(1));
+        assert!((55..=60).contains(&(sent.len() - 1)), "{}", sent.len());
+    }
+
     #[test]
     fn a_frame_from_before_the_last_one_does_not_break_the_count() {
         let mut pace = Pace::new(60);

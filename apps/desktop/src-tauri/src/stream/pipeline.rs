@@ -1053,6 +1053,9 @@ struct Report {
     /// Frames sent, the repeats among them.
     sent: u32,
     repeated: u32,
+    /// Of the repeats, those that carried a picture not sent before: a frame the pace had
+    /// thinned out, going late. The rest show again what the viewers already have.
+    late: u32,
     /// Between two frames sent that the source made: the longest wait, and how many waits
     /// were longer than one and a half of the stream's intervals.
     longest: Duration,
@@ -1070,13 +1073,15 @@ impl Report {
     fn say(&self, over: Duration) {
         eprintln!(
             "[oc-stream] {} s: {} frames from the source ({} missed by the capture, {} thinned \
-             out), {} sent ({} repeats); longest wait {} ms, {} waits over 1.5 frames",
+             out), {} sent ({} repeats, {} of them a thinned frame late); longest wait {} ms, \
+             {} waits over 1.5 frames",
             over.as_secs(),
             self.made,
             self.missed,
             self.thinned,
             self.sent,
             self.repeated,
+            self.late,
             self.longest.as_millis(),
             self.long,
         );
@@ -1107,6 +1112,8 @@ fn pump(
     let mut key = true;
     let mut first = true;
     let mut last: Option<I420Buffer> = None;
+    // `last` holds a picture the pace thinned out, not sent yet.
+    let mut unsent = false;
     // When the last frame sent that the source made was made.
     let mut last_made: Option<Instant> = None;
     let mut repeat_at = Instant::now() + interval * 3 / 2;
@@ -1130,6 +1137,7 @@ fn pump(
                 last = Some(frame.picture);
                 if !pace.offer(frame.at) {
                     report.thinned += 1;
+                    unsent = true;
                     continue;
                 }
                 if let Some(before) = last_made.replace(frame.at) {
@@ -1138,8 +1146,16 @@ fn pump(
                 (frame.at, false)
             }
             None if Instant::now() >= repeat_at && last.is_some() => {
+                // A repeat is a frame of the stream like any other: it spends the pace's
+                // credit, or the repeats would come on top of the stream's rate (ADR-0102).
+                let now = Instant::now();
+                if !pace.offer(now) {
+                    repeat_at = now + interval / 2;
+                    continue;
+                }
                 report.repeated += 1;
-                (Instant::now(), true)
+                report.late += u32::from(unsent);
+                (now, true)
             }
             None => continue,
         };
@@ -1176,6 +1192,7 @@ fn pump(
             return;
         }
         report.sent += 1;
+        unsent = false;
         sending.sent(encoding.height);
         if std::mem::take(&mut first) {
             began.notify_one();
