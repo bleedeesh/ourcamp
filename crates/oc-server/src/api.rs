@@ -18,9 +18,9 @@ use livekit_token::{AccessToken, VideoGrants};
 use oc_invite::{Fingerprint, InviteKind};
 use oc_proto::{
     login_message, user_id, verify, AvatarFormat, CampEvent, CampInfo, CampKey, CampState,
-    Challenge, CurrentInvite, ErrorBody, ErrorCode, InviteInfo, InviteKindDto, LoginRequest,
-    LoginResponse, MoveMember, Role, RoomToken, SetName, SetSilenced, API_VERSION,
-    MAX_AVATAR_BYTES, PUBLIC_KEY_LEN,
+    Challenge, Channel, ChannelChange, ChannelKind, CurrentInvite, ErrorBody, ErrorCode,
+    InviteInfo, InviteKindDto, LoginRequest, LoginResponse, MoveMember, NewChannel, Role,
+    RoomToken, SetName, SetSilenced, API_VERSION, MAX_AVATAR_BYTES, PUBLIC_KEY_LEN,
 };
 
 use tokio::sync::{broadcast, watch};
@@ -175,7 +175,8 @@ impl IntoResponse for ApiError {
             ErrorCode::InviteRequired
             | ErrorCode::InviteInvalid
             | ErrorCode::Forbidden
-            | ErrorCode::Silenced => StatusCode::FORBIDDEN,
+            | ErrorCode::Silenced
+            | ErrorCode::ChannelClosed => StatusCode::FORBIDDEN,
             ErrorCode::NotFound => StatusCode::NOT_FOUND,
             ErrorCode::NotInVoice | ErrorCode::TooManyStreams => StatusCode::CONFLICT,
             ErrorCode::TooFast => StatusCode::TOO_MANY_REQUESTS,
@@ -211,6 +212,11 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/members/{id}/move", post(move_member))
         .route("/api/v1/members/{id}/silenced", put(set_silenced))
         .route("/api/v1/streams", post(take_stream_place))
+        .route("/api/v1/channels", post(create_channel))
+        .route(
+            "/api/v1/channels/{id}",
+            put(change_channel).delete(delete_channel),
+        )
         .route("/api/v1/channels/{id}/token", post(room_token))
         .route(
             "/api/v1/channels/{id}/messages",
@@ -421,6 +427,95 @@ async fn move_member(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// `POST /api/v1/channels`: a moderator or admin adds a campfire or a chat (ADR-0098).
+async fn create_channel(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<NewChannel>, JsonRejection>,
+) -> Result<Json<Channel>, ApiError> {
+    let Json(req) = body?;
+    member_who(&state, &headers, Role::edits_channels).await?;
+    let channel = state
+        .manager
+        .add_channel(&req.name, req.kind, req.closed)
+        .await
+        .map_err(|e| channel_error(e, "add channel"))?;
+    Ok(Json(channel))
+}
+
+/// `PUT /api/v1/channels/{id}`: a moderator or admin renames a channel, closes or opens a
+/// campfire (ADR-0098).
+async fn change_channel(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Result<Json<ChannelChange>, JsonRejection>,
+) -> Result<StatusCode, ApiError> {
+    let Json(req) = body?;
+    member_who(&state, &headers, Role::edits_channels).await?;
+    if let Some(name) = &req.name {
+        state
+            .manager
+            .rename_channel(&id, name)
+            .await
+            .map_err(|e| channel_error(e, "rename channel"))?;
+    }
+    if let Some(closed) = req.closed {
+        state
+            .manager
+            .set_channel_closed(&id, closed)
+            .await
+            .map_err(|e| channel_error(e, "close channel"))?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `DELETE /api/v1/channels/{id}`: an admin removes a channel, a chat with its messages
+/// (ADR-0098). The AFK campfire stays.
+async fn delete_channel(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    member_who(&state, &headers, Role::removes_channels).await?;
+    match state.manager.delete_channel(&id).await {
+        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        // The channel is gone; LiveKit closes an empty room by itself.
+        Err(ManageError::RoomNotClosed(e)) => {
+            eprintln!("[oc-server] remove channel: {e}");
+            Ok(StatusCode::NO_CONTENT)
+        }
+        Err(e) => Err(channel_error(e, "remove channel")),
+    }
+}
+
+/// The session's member, if `rule` allows their role: `forbidden` otherwise.
+async fn member_who(
+    state: &AppState,
+    headers: &HeaderMap,
+    rule: fn(Role) -> bool,
+) -> Result<crate::store::Member, ApiError> {
+    let member = session_member(state, headers).await?;
+    if rule(member.role) {
+        Ok(member)
+    } else {
+        Err(ApiError(ErrorCode::Forbidden))
+    }
+}
+
+/// The answer for a refused or failed change of a channel.
+fn channel_error(e: ManageError, what: &str) -> ApiError {
+    ApiError(match e {
+        ManageError::NotFound => ErrorCode::NotFound,
+        ManageError::BadName(_) | ManageError::NotACampfire => ErrorCode::BadRequest,
+        ManageError::AfkIsPermanent => ErrorCode::Forbidden,
+        other => {
+            eprintln!("[oc-server] {what}: {other}");
+            ErrorCode::Internal
+        }
+    })
+}
+
 /// The session's member may act on `target` by `rule` (ADR-0029, 0033). Unknown target:
 /// `not_found`; no right: `forbidden`.
 async fn authorize(
@@ -607,15 +702,27 @@ async fn room_token(
 ) -> Result<Json<RoomToken>, ApiError> {
     let unauthorized = || ApiError(ErrorCode::Unauthorized);
     let hash = session_hash(&headers)?;
-    let (member, exists) = {
+    let (member, found) = {
         let channel = channel.clone();
         state
-            .with_store(move |s| Ok((s.session_member(&hash)?, s.campfire_exists(&channel)?)))
+            .with_store(move |s| Ok((s.session_member(&hash)?, s.channel(&channel)?)))
             .await?
     };
     let member = member.ok_or_else(unauthorized)?;
-    if !exists {
-        return Err(ApiError(ErrorCode::NotFound));
+    let found = found
+        .filter(|c| c.kind == ChannelKind::Voice)
+        .ok_or(ApiError(ErrorCode::NotFound))?;
+    // A closed campfire: the rights, a pass from a move, or a seat there already (ADR-0098).
+    let admitted = state
+        .manager
+        .may_enter(&member.user_id, member.role, &found)
+        .await
+        .map_err(|e| {
+            eprintln!("[oc-server] room token: {e}");
+            ApiError(ErrorCode::Internal)
+        })?;
+    if !admitted {
+        return Err(ApiError(ErrorCode::ChannelClosed));
     }
 
     let token = AccessToken::with_api_key(&state.livekit.api_key, &state.livekit.api_secret)

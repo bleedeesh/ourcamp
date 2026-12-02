@@ -225,6 +225,7 @@ mod tests {
             name: name.into(),
             kind,
             afk: false,
+            closed: false,
         }
     }
 
