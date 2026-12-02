@@ -365,6 +365,11 @@
   cursor: pointer;
 }
 
+/* The badge sits over the edge, so the picture is cut round by itself here. */
+.avatar-picker__button > .avatar__picture {
+  border-radius: 50%;
+}
+
 .avatar-picker__button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
