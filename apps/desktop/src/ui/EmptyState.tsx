@@ -16,8 +16,7 @@ export function EmptyState() {
         <Icon name="link" size={18} />
         Войти по ссылке
       </button>
-      {/* Hosting from the app comes with the server window (roadmap M3, step 6). */}
-      <button type="button" className="wide-button" aria-disabled="true" title="Скоро: окно сервера">
+      <button type="button" className="wide-button" onClick={() => void camps.openServerPage()}>
         <Icon name="plus" size={18} />
         Создать свой сервер
       </button>

@@ -122,7 +122,7 @@ function CampMenu() {
         <Icon name="link" size={18} />
         Войти по ссылке
       </button>
-      <button type="button" role="menuitem" className="menu-button" aria-disabled="true" title="Скоро: окно сервера">
+      <button type="button" role="menuitem" className="menu-button" onClick={() => void campsCtl.openServerPage()}>
         <Icon name="plus" size={18} />
         Создать свой сервер
       </button>

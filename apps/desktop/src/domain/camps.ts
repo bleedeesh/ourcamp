@@ -72,6 +72,9 @@ const looksComplete = (link: string): boolean => PINNED_SHAPE.test(link) || DOMA
 // The badge is recomputed on live renames too (roster.ts), so it lives there.
 export { campShort };
 
+/** "Создать свой сервер": the site's page on hosting one — downloads and the first steps. */
+export const SERVER_PAGE = "https://bleedeesh.github.io/ourcamp/ru/#server";
+
 /** The camp as the channel tree needs it: campfires only — chats are not in the tree. */
 export function campFromOpen(open: OpenCamp): Camp {
   return {
@@ -356,6 +359,16 @@ export class CampsController {
     this.store.patch({ switcherOpen: false });
     if (id === this.store.get().currentId) return;
     await this.#open(id);
+  }
+
+  /** Opens the site's page on hosting a server in the browser. */
+  async openServerPage(): Promise<void> {
+    this.store.patch({ switcherOpen: false });
+    try {
+      await this.#api.openLink(SERVER_PAGE);
+    } catch (err) {
+      this.store.patch({ error: message(err) });
+    }
   }
 
   async copyInvite(): Promise<void> {
