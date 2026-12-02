@@ -11,8 +11,8 @@ export interface ViewStatus {
   readonly height: number;
   /** Pictures in the last second. */
   readonly fps: number;
-  /** How many are watching, you included. */
-  readonly viewers: number;
+  /** Who is watching: you first, then the others (ADR-0100). */
+  readonly watchers: readonly UserId[];
   /** The stream comes with sound. */
   readonly sound: boolean;
   /** Your line cannot carry the stream, so a lighter picture comes (ADR-0065). */
@@ -33,6 +33,22 @@ export interface StreamView {
 export function streamerOf(state: CampState | null, userId: UserId, name: string): AvatarPerson {
   const info = state?.members.find((m) => m.userId === userId);
   return { id: userId, name: info?.name ?? name, color: avatarColor(userId), avatar: info?.avatar ?? null };
+}
+
+/** How many avatars the panel's group shows before "+N". */
+export const WATCHER_FACES = 5;
+
+/** The panel's group of viewers: the first faces, and how many more there are. */
+export function watcherGroup(
+  state: CampState | null,
+  watchers: readonly UserId[],
+): { readonly faces: readonly AvatarPerson[]; readonly more: number } {
+  // With one more than fits, the last face would only become "+1": show it instead.
+  const shown = watchers.length > WATCHER_FACES ? WATCHER_FACES - 1 : watchers.length;
+  return {
+    faces: watchers.slice(0, shown).map((id) => streamerOf(state, id, "Участник")),
+    more: watchers.length - shown,
+  };
 }
 
 /** "1080p · 60 fps"; empty until there is a picture to speak of. */

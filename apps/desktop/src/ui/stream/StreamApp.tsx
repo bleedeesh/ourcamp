@@ -12,6 +12,7 @@ import {
   streamerOf,
   viewersText,
   waitingText,
+  watcherGroup,
   type StreamView,
   type ViewStatus,
 } from "../../domain/stream-view.ts";
@@ -30,12 +31,12 @@ const STREAM_INPUT_EVENT = "stream://input";
 /** Must match `READY_EVENT` there. */
 const STREAM_READY_EVENT = "stream://ready";
 
-const NOTHING_YET: ViewStatus = { live: false, height: 0, fps: 0, viewers: 1, sound: false, reduced: false };
+const NOTHING_YET: ViewStatus = { live: false, height: 0, fps: 0, watchers: [], sound: false, reduced: false };
 /** The demo in a browser has no stream: for the layout only. */
 const DEMO_VIEW: StreamView = {
   userId: "lena",
   name: "Лена",
-  status: { live: true, height: 1080, fps: 60, viewers: 3, sound: true, reduced: false },
+  status: { live: true, height: 1080, fps: 60, watchers: ["dima", "artem", "max", "olya", "kirill", "sveta", "gena"], sound: true, reduced: false },
 };
 
 const api: CampApi = isTauri() ? new TauriCampApi() : new DemoCampApi();
@@ -154,6 +155,8 @@ export function StreamApp() {
   const streamer = streamerOf(camp.state, view?.userId ?? "", view?.name ?? "?");
   const title = view ? `Стрим · ${streamer.name}` : "Стрим";
   const quality = qualityText(status);
+  const group = watcherGroup(camp.state, status.watchers);
+  const viewers = Math.max(status.watchers.length, 1);
   // A full screen window has nowhere to be dragged to.
   const drag = fullscreen ? {} : { "data-tauri-drag-region": true };
 
@@ -179,16 +182,24 @@ export function StreamApp() {
       <footer className="stream-panel">
         <AvatarSourceContext.Provider value={avatars}>
           <Avatar member={streamer} size={fullscreen ? 22 : 32} speaking={false} />
+          <span className="stream-panel__who">
+            <span className="stream-panel__name">{view ? streamer.name : ""}</span>
+            <span className="stream-panel__quality">{quality}</span>
+          </span>
+          {status.live && <span className="live-badge">LIVE</span>}
+          {/* Who is watching now (ADR-0100); the names come on hover. */}
+          <span className="stream-panel__viewers" title={group.faces.map((f) => f.name).join(", ")}>
+            {group.faces.length > 0 && (
+              <span className="avatar-group" aria-hidden="true">
+                {group.faces.map((face) => (
+                  <Avatar key={face.id} member={face} size={fullscreen ? 18 : 22} speaking={false} />
+                ))}
+                {group.more > 0 && <span className="avatar-group__more">+{group.more}</span>}
+              </span>
+            )}
+            {viewersText(viewers)}
+          </span>
         </AvatarSourceContext.Provider>
-        <span className="stream-panel__who">
-          <span className="stream-panel__name">{view ? streamer.name : ""}</span>
-          <span className="stream-panel__quality">{quality}</span>
-        </span>
-        {status.live && <span className="live-badge">LIVE</span>}
-        <span className="stream-panel__viewers">
-          <Icon name="users" size={14} />
-          {viewersText(status.viewers)}
-        </span>
         <span className="stream-panel__spacer" />
         <span className="stream-panel__volume" data-off={!status.sound || undefined} title={status.sound ? undefined : "Этот стрим идёт без звука"}>
           <Icon name="speaker" size={16} />

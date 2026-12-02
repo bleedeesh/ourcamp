@@ -237,7 +237,7 @@ pub struct OwnStream {
 pub use other::{list_sources, sound_available, ScreenStream, Viewer};
 
 /// What the panel of the viewer's window shows.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ViewStatus {
     /// Pictures are arriving.
@@ -246,8 +246,9 @@ pub struct ViewStatus {
     pub height: u32,
     /// Pictures in the last second.
     pub fps: u32,
-    /// How many are watching, you included.
-    pub viewers: u32,
+    /// Who is watching: you first, then the others by id (ADR-0100). Their avatars are
+    /// the panel's group, their number its "N смотрят".
+    pub watchers: Vec<String>,
     /// The stream comes with sound.
     pub sound: bool,
     /// Your line cannot carry the stream, so a lighter picture comes (ADR-0065).

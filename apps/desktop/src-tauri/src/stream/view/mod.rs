@@ -164,7 +164,10 @@ impl Viewer {
 
     /// The panel's numbers now, for a page that has just opened.
     pub fn status(&self) -> ViewStatus {
-        *self.status.lock().unwrap_or_else(PoisonError::into_inner)
+        self.status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Brings the window forward, for someone who clicks LIVE again.
@@ -471,25 +474,25 @@ impl Follow {
         }
     }
 
-    /// Everyone with the attribute for this stream, and you.
-    fn viewers(&self) -> u32 {
+    /// You, and everyone with the attribute for this stream.
+    fn watchers(&self) -> Vec<String> {
         let wanted: &str = self.identity.as_str();
         let others = self
             .room
             .remote_participants()
             .into_values()
             .filter(|p| p.attributes().get(WATCHING).is_some_and(|w| w == wanted))
-            .count();
-        u32::try_from(others).unwrap_or(u32::MAX).saturating_add(1)
+            .map(|p| p.identity().to_string());
+        watchers(self.room.local_participant().identity().to_string(), others)
     }
 
     /// Only a change goes to the page.
     fn report(&self, change: impl FnOnce(&mut ViewStatus)) {
         let now = {
             let mut status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
-            let before = *status;
+            let before = status.clone();
             change(&mut status);
-            (*status != before).then_some(*status)
+            (*status != before).then(|| status.clone())
         };
         if let Some(now) = now {
             let _ = self.window.emit_to(self.window.label(), VIEW_EVENT, now);
@@ -497,7 +500,8 @@ impl Follow {
     }
 
     fn recount(&self) {
-        self.report(|s| s.viewers = self.viewers());
+        let watchers = self.watchers();
+        self.report(|s| s.watchers = watchers);
     }
 
     /// The light layer through the room, for a viewer no direct connection reaches.
@@ -797,4 +801,31 @@ async fn follow(
         say_light(&this.room, String::new()).await;
     }
     say_watching(&this.room, String::new()).await;
+}
+
+/// The panel's order: you first, then the others by id, so the group does not shuffle when
+/// the room lists them differently.
+fn watchers(me: String, others: impl Iterator<Item = String>) -> Vec<String> {
+    let mut others: Vec<String> = others.filter(|id| *id != me).collect();
+    others.sort_unstable();
+    others.dedup();
+    let mut all = Vec::with_capacity(others.len() + 1);
+    all.push(me);
+    all.extend(others);
+    all
+}
+
+#[cfg(test)]
+mod watcher_tests {
+    use super::watchers;
+
+    #[test]
+    fn you_come_first_and_the_others_keep_their_places() {
+        let others = ["vera", "anya", "me", "anya"].map(str::to_owned);
+        assert_eq!(
+            watchers("me".to_owned(), others.into_iter()),
+            ["me", "anya", "vera"].map(str::to_owned)
+        );
+        assert_eq!(watchers("me".to_owned(), std::iter::empty()), ["me"]);
+    }
 }
