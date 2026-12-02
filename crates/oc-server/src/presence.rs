@@ -9,11 +9,12 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use oc_proto::{CampState, ChannelKind, ChannelPresence, PresentMember};
 use tokio::sync::{watch, Notify};
 
+use crate::passes::Passes;
 use crate::rooms::{Participant, RoomService};
 use crate::store::{Store, StoreResult};
 
@@ -110,6 +111,7 @@ pub async fn run(
     api: Arc<RoomService>,
     out: watch::Sender<Arc<CampState>>,
     refresh: Arc<Refresh>,
+    passes: Arc<Passes>,
     mut shutdown: watch::Receiver<bool>,
 ) {
     let mut tick = tokio::time::interval(POLL);
@@ -149,8 +151,17 @@ pub async fn run(
                 HashMap::new()
             }
         });
+        passes.observe(|user| seat_of(&rooms, user), Instant::now());
         publish(&store, &rooms, &out, &refresh).await;
     }
+}
+
+/// The room `user_id` sits in, by the last answer.
+fn seat_of<'a>(rooms: &'a HashMap<String, Vec<Participant>>, user_id: &str) -> Option<&'a str> {
+    rooms
+        .iter()
+        .find(|(_, people)| people.iter().any(|p| p.identity == user_id))
+        .map(|(room, _)| room.as_str())
 }
 
 /// Builds the snapshot (SQLite: off the async workers) and publishes it if it changed.

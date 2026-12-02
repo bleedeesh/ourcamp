@@ -42,7 +42,7 @@ use super::pace::Pace;
 use super::sound::{Com, StreamSound};
 use super::wgc::{screen_monitor, Picture, Target, WindowCapture};
 use super::{
-    bitrate, bitrate_override, light_bitrate, light_quality, SourceKind, StreamQuality,
+    bitrate, bitrate_override, light_bitrate, light_quality, Sending, SourceKind, StreamQuality,
     StreamSource, ASK_LIGHT, FULL_TRACK, LIGHT_TRACK, STREAM_SOURCE,
 };
 use crate::voice::room::AbortOnDrop;
@@ -512,6 +512,7 @@ pub struct ScreenStream {
     ended: Option<oneshot::Receiver<()>>,
     sound: Option<StreamSound>,
     sound_problem: Option<String>,
+    sending: Arc<Sending>,
 }
 
 impl ScreenStream {
@@ -551,6 +552,11 @@ impl ScreenStream {
         self.sound_problem.clone()
     }
 
+    /// What the stream sends, counted as it goes (ADR-0101).
+    pub fn sending(&self) -> Arc<Sending> {
+        Arc::clone(&self.sending)
+    }
+
     async fn run(
         room: Arc<Room>,
         stun: Option<String>,
@@ -566,16 +572,18 @@ impl ScreenStream {
             steering: Arc::clone(&steering),
         });
         let video_began = Arc::new(Notify::new());
+        let sending = Arc::new(Sending::default());
         let (ready_tx, ready_rx) = oneshot::channel();
         let (ended_tx, ended) = oneshot::channel::<()>();
         let thread = std::thread::Builder::new()
             .name("oc-stream".into())
             .spawn({
-                let (stop, go, wanted, video_began) = (
+                let (stop, go, wanted, video_began, sending) = (
                     Arc::clone(&stop),
                     Arc::clone(&go),
                     Arc::clone(&wanted),
                     Arc::clone(&video_began),
+                    Arc::clone(&sending),
                 );
                 move || {
                     // Dropped when the thread ends, whatever ended it.
@@ -588,6 +596,7 @@ impl ScreenStream {
                         &go,
                         &wanted,
                         &video_began,
+                        &sending,
                         ready_tx,
                     );
                 }
@@ -652,6 +661,7 @@ impl ScreenStream {
             ended: Some(ended),
             sound: None,
             sound_problem: None,
+            sending,
         })
     }
 
@@ -927,6 +937,7 @@ fn stream_thread(
     go: &AtomicBool,
     wanted: &LightWanted,
     video_began: &Arc<Notify>,
+    sending: &Sending,
     ready: oneshot::Sender<Result<Ready, String>>,
 ) {
     let tick = Duration::from_secs_f64(1.0 / f64::from(quality.fps));
@@ -1018,6 +1029,7 @@ fn stream_thread(
         started,
         feed,
         video_began,
+        sending,
     );
     // The sender is gone with the feed, and that ends the thread.
     match light_worker {
@@ -1041,6 +1053,9 @@ struct Report {
     /// Frames sent, the repeats among them.
     sent: u32,
     repeated: u32,
+    /// Of the repeats, those that carried a picture not sent before: a frame the pace had
+    /// thinned out, going late. The rest show again what the viewers already have.
+    late: u32,
     /// Between two frames sent that the source made: the longest wait, and how many waits
     /// were longer than one and a half of the stream's intervals.
     longest: Duration,
@@ -1058,13 +1073,15 @@ impl Report {
     fn say(&self, over: Duration) {
         eprintln!(
             "[oc-stream] {} s: {} frames from the source ({} missed by the capture, {} thinned \
-             out), {} sent ({} repeats); longest wait {} ms, {} waits over 1.5 frames",
+             out), {} sent ({} repeats, {} of them a thinned frame late); longest wait {} ms, \
+             {} waits over 1.5 frames",
             over.as_secs(),
             self.made,
             self.missed,
             self.thinned,
             self.sent,
             self.repeated,
+            self.late,
             self.longest.as_millis(),
             self.long,
         );
@@ -1087,6 +1104,7 @@ fn pump(
     started: Instant,
     mut light: LightFeed<'_>,
     began: &Notify,
+    sending: &Sending,
 ) {
     let mut pace = Pace::new(quality.fps);
     let interval = pace.interval();
@@ -1094,6 +1112,8 @@ fn pump(
     let mut key = true;
     let mut first = true;
     let mut last: Option<I420Buffer> = None;
+    // `last` holds a picture the pace thinned out, not sent yet.
+    let mut unsent = false;
     // When the last frame sent that the source made was made.
     let mut last_made: Option<Instant> = None;
     let mut repeat_at = Instant::now() + interval * 3 / 2;
@@ -1117,6 +1137,7 @@ fn pump(
                 last = Some(frame.picture);
                 if !pace.offer(frame.at) {
                     report.thinned += 1;
+                    unsent = true;
                     continue;
                 }
                 if let Some(before) = last_made.replace(frame.at) {
@@ -1125,8 +1146,16 @@ fn pump(
                 (frame.at, false)
             }
             None if Instant::now() >= repeat_at && last.is_some() => {
+                // A repeat is a frame of the stream like any other: it spends the pace's
+                // credit, or the repeats would come on top of the stream's rate (ADR-0102).
+                let now = Instant::now();
+                if !pace.offer(now) {
+                    repeat_at = now + interval / 2;
+                    continue;
+                }
                 report.repeated += 1;
-                (Instant::now(), true)
+                report.late += u32::from(unsent);
+                (now, true)
             }
             None => continue,
         };
@@ -1163,6 +1192,8 @@ fn pump(
             return;
         }
         report.sent += 1;
+        unsent = false;
+        sending.sent(encoding.height);
         if std::mem::take(&mut first) {
             began.notify_one();
         }

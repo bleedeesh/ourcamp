@@ -1,0 +1,152 @@
+/* The overlay (ADR-0101): a card in a corner of a transparent window over games. The window
+   lets clicks through; the card must read over any picture, so it has its own dark ground. */
+
+html,
+body,
+#root {
+  background: transparent;
+  overflow: hidden;
+}
+
+.overlay {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  user-select: none;
+}
+
+.overlay[data-corner="topRight"],
+.overlay[data-corner="bottomRight"] {
+  align-items: flex-end;
+}
+
+.overlay[data-corner="bottomLeft"],
+.overlay[data-corner="bottomRight"] {
+  justify-content: flex-end;
+}
+
+.overlay__card {
+  max-width: 100%;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: var(--radius-l);
+  background: rgba(8, 8, 8, 0.72);
+  font-size: 12px;
+}
+
+.overlay__self {
+  padding: 2px 4px 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.overlay__state {
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+}
+
+/* Your microphone as a meter: lit while the others hear you. */
+.overlay__state[data-speaking] {
+  color: var(--accent);
+  filter: drop-shadow(0 0 4px var(--accent));
+}
+
+.overlay__state[data-off] {
+  color: var(--danger);
+}
+
+.overlay__stream {
+  margin-left: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.overlay__live {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--live);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+/* Three bars, lit from the left as many as the connection is worth. */
+.overlay__bars {
+  height: 12px;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.overlay__bars > i {
+  width: 3px;
+  border-radius: 1px;
+  background: var(--surface-2);
+}
+
+.overlay__bars > i:nth-child(1) {
+  height: 5px;
+}
+
+.overlay__bars > i:nth-child(2) {
+  height: 8px;
+}
+
+.overlay__bars > i:nth-child(3) {
+  height: 12px;
+}
+
+.overlay__bars[data-bars="1"] > i:nth-child(-n + 1) {
+  background: var(--danger);
+}
+
+.overlay__bars[data-bars="2"] > i:nth-child(-n + 2),
+.overlay__bars[data-bars="3"] > i:nth-child(-n + 3) {
+  background: var(--online);
+}
+
+.overlay__numbers {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.overlay__person {
+  min-width: 0;
+  padding: 3px 6px 3px 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+}
+
+.overlay__person > svg {
+  flex: none;
+  color: var(--danger);
+}
+
+.overlay__person[data-speaking] {
+  color: var(--text);
+}
+
+.overlay__name {
+  min-width: 0;
+  max-width: 180px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+
+.overlay__more {
+  padding: 2px 6px 2px 34px;
+  color: var(--text-faint);
+}

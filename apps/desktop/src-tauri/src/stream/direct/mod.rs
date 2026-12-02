@@ -11,6 +11,4 @@ pub mod receive;
 pub mod send;
 pub mod signal;
 
-/// A member's attribute saying whose stream they watch (ADR-0053). The streamer connects to
-/// whoever names them; everyone reads it to count viewers.
-pub const WATCHING: &str = "oc.watching";
+pub use super::WATCHING;

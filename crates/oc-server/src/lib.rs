@@ -17,6 +17,7 @@ pub mod control;
 mod livekit;
 mod manage;
 pub mod network;
+mod passes;
 pub mod ports;
 mod presence;
 mod rooms;
@@ -387,13 +388,8 @@ pub async fn start(config: Config) -> Result<Running, StartError> {
         livekit_authority.clone(),
         livekit.clone(),
     ));
-    let refresh = Arc::new(presence::Refresh::new());
-    let manager = Manager::new(
-        Arc::clone(&store),
-        Arc::clone(&rooms),
-        Arc::clone(&refresh),
-        directives.clone(),
-    );
+    let (refresh, passes) = (Arc::new(presence::Refresh::new()), Arc::default());
+    let manager = Manager::new(&store, &rooms, &refresh, &directives, &passes);
     let state = api::AppState::new(
         store,
         identity.fingerprint,
@@ -410,6 +406,7 @@ pub async fn start(config: Config) -> Result<Running, StartError> {
         rooms,
         events,
         refresh,
+        passes,
         shutdown_rx.clone(),
     ));
     // The same number over UDP answers STUN for direct streams (ADR-0081).

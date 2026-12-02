@@ -187,12 +187,6 @@
   min-width: 0;
 }
 
-.channel__count {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-faint);
-}
-
 .campfire--dim {
   opacity: 0.35;
   filter: grayscale(1);
@@ -307,6 +301,11 @@
 
 /* ---------- Avatar + speaking ring ---------- */
 
+/*
+ * The speaking ring is an outline 2 px off the circle, so whatever is under the avatar shows
+ * in the gap. It used to be a shadow painted in the background's colour, which on any other
+ * background (a hovered row, the chat) drew a grey ring around every avatar.
+ */
 .avatar {
   flex-shrink: 0;
   border-radius: 50%;
@@ -314,15 +313,19 @@
   place-items: center;
   color: var(--bg-0);
   font-weight: 700;
-  box-shadow: var(--ring-idle);
-  transition: box-shadow 0.2s;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition:
+    outline-color 0.2s,
+    box-shadow 0.2s;
 }
 
 .avatar[data-speaking] {
-  box-shadow: var(--ring-speaking);
+  outline-color: var(--accent);
+  box-shadow: var(--speaking-glow);
 }
 
-/* A member's own picture (ADR-0035) fills the circle; the ring stays on the circle. */
+/* A member's own picture (ADR-0035) fills the circle; the circle alone clips it, once. */
 .avatar {
   overflow: hidden;
 }
@@ -332,7 +335,6 @@
   height: 100%;
   display: block;
   object-fit: cover;
-  border-radius: 50%;
 }
 
 /* ---------- Avatar in the join form ---------- */
@@ -355,6 +357,11 @@
   display: grid;
   place-items: center;
   cursor: pointer;
+}
+
+/* The badge sits over the edge, so the picture is cut round by itself here. */
+.avatar-picker__button > .avatar__picture {
+  border-radius: 50%;
 }
 
 .avatar-picker__button:focus-visible {
@@ -413,7 +420,6 @@
 /* ---------- Bottom panel ---------- */
 
 .panel {
-  --ring-gap: var(--bg-0);
   padding: 8px;
   display: flex;
   flex-direction: column;
@@ -562,7 +568,6 @@
 /* ---------- Volume menu ---------- */
 
 .volume-menu {
-  --ring-gap: var(--surface);
   position: fixed;
   z-index: 10;
   width: 260px;
@@ -1095,4 +1100,109 @@
 .member__moderator {
   color: var(--accent-text);
   flex-shrink: 0;
+}
+
+/* ---------- Channels from the client (ADR-0098) ---------- */
+
+.channel__lock {
+  flex-shrink: 0;
+  color: var(--text-faint);
+}
+
+.channel__row[aria-disabled="true"] {
+  cursor: default;
+}
+
+.channel-new {
+  color: var(--text-faint);
+  font-weight: 500;
+}
+
+.channel-new:hover {
+  color: var(--text-2);
+}
+
+.channel-menu__icon {
+  color: var(--text-muted);
+}
+
+.channel-menu__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channel-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.channel-form--new {
+  margin-top: 4px;
+  padding: 10px;
+  border-radius: var(--radius-l);
+  background: var(--bg-2);
+}
+
+.channel-form .field {
+  height: 38px;
+}
+
+.channel-form__kinds {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-m);
+  background: var(--bg-0);
+}
+
+.channel-form__kind {
+  flex: 1;
+  height: 30px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.channel-form__kind[aria-checked="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.channel-form__closed {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.channel-form__closed input {
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+
+.channel-form__closed small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.menu-confirm__button--accent {
+  background: var(--accent);
+  color: #fff;
+}
+
+.menu-confirm__button:disabled {
+  opacity: 0.5;
 }

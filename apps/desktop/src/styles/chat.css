@@ -40,7 +40,49 @@
 /* ---------- Tabs: the camp's chats ---------- */
 
 .chat-tabs__wrap {
+  position: relative;
   padding: 10px 10px 4px;
+}
+
+/* More chats past an edge: the edge fades out and an arrow pages the row. */
+.chat-tabs__wrap[data-more-left] .chat-tabs {
+  mask-image: linear-gradient(to right, transparent 0, #000 40px);
+}
+
+.chat-tabs__wrap[data-more-right] .chat-tabs {
+  mask-image: linear-gradient(to left, transparent 0, #000 40px);
+}
+
+.chat-tabs__wrap[data-more-left][data-more-right] .chat-tabs {
+  mask-image: linear-gradient(to right, transparent 0, #000 40px, #000 calc(100% - 40px), transparent 100%);
+}
+
+.chat-tabs__more {
+  position: absolute;
+  top: 14px;
+  z-index: 1;
+  width: 26px;
+  height: 34px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chat-tabs__more:hover {
+  color: var(--text);
+  background: var(--bg-2);
+}
+
+.chat-tabs__more--left {
+  left: 14px;
+}
+
+.chat-tabs__more--right {
+  right: 14px;
 }
 
 .chat-tabs {

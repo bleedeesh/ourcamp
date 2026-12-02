@@ -824,3 +824,8 @@
   flex-direction: column;
   gap: 6px;
 }
+
+/* A closed campfire's lock stays lit (ADR-0098). */
+.icon-button[data-closed] {
+  color: var(--accent-text);
+}

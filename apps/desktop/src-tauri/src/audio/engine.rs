@@ -885,6 +885,24 @@ impl Engine {
         self.lock().synthetic.is_none()
     }
 
+    /// In a voice channel now: the overlay shows while you are (ADR-0101).
+    pub fn in_channel(&self) -> bool {
+        self.lock().session.is_some()
+    }
+
+    /// Your microphone is off, and all sound is off: the overlay's two icons (ADR-0101).
+    pub fn own_voice(&self) -> (bool, bool) {
+        let live = self.lock();
+        (live.mic_muted, live.deafened)
+    }
+
+    /// What your stream sends, while it goes (ADR-0101).
+    pub fn sending(&self) -> Option<Arc<crate::stream::Sending>> {
+        let live = self.lock();
+        let outgoing = live.session.as_ref()?.stream.as_ref()?;
+        Some(outgoing.stream.sending())
+    }
+
     /// Who the local user is in the open camp (levels and participant updates use it).
     pub fn set_self_id(&self, user_id: &str) {
         user_id.clone_into(&mut self.lock().self_id);
@@ -1011,7 +1029,7 @@ impl Engine {
                 {
                     listener(link);
                 }
-                live.play(Cue::Joined);
+                // Your own coming in is silent: the sound is for those already there (ADR-0099).
                 Ok(())
             }
             Err(e) => {
@@ -1122,10 +1140,12 @@ impl Engine {
         };
         if let Some(outgoing) = outgoing {
             outgoing.stream.stop().await;
-            self.lock().announce_stream(
+            let live = self.lock();
+            live.announce_stream(
                 false,
                 Some("Стрим остановился: окно закрыто или экран недоступен".to_owned()),
             );
+            live.play(Cue::StreamStopped);
         }
     }
 
@@ -1133,10 +1153,15 @@ impl Engine {
     pub async fn stop_stream(&self) {
         let _transition = self.transitions.lock().await;
         let outgoing = self.lock().session.as_mut().and_then(|s| s.stream.take());
+        let had = outgoing.is_some();
         if let Some(outgoing) = outgoing {
             outgoing.stream.stop().await;
         }
-        self.lock().announce_stream(false, None);
+        let live = self.lock();
+        live.announce_stream(false, None);
+        if had {
+            live.play(Cue::StreamStopped);
+        }
     }
 
     /// Opens someone's stream in the viewer's window; only one at a time, so a stream

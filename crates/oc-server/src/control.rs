@@ -576,6 +576,7 @@ mod tests {
             name: name.into(),
             kind: ChannelKind::Voice,
             afk: false,
+            closed: false,
         };
         CampState {
             name: "x".into(),

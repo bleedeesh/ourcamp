@@ -32,6 +32,11 @@ pub use sound::available as sound_available;
 #[cfg(windows)]
 pub use view::Viewer;
 
+/// A member's attribute saying whose stream they watch (ADR-0053). The streamer connects to
+/// whoever names them; everyone reads it to count viewers, and the streamer hears who comes
+/// and goes (ADR-0099).
+pub const WATCHING: &str = "oc.watching";
+
 /// What can be streamed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -231,8 +236,33 @@ pub struct OwnStream {
 #[cfg(not(windows))]
 pub use other::{list_sources, sound_available, ScreenStream, Viewer};
 
+/// What your stream sends, counted as it goes, for the overlay (ADR-0101): the pictures sent
+/// and the height of the last one. Read once a second; atomics, as the stream's thread writes.
+#[derive(Debug, Default)]
+pub struct Sending {
+    frames: std::sync::atomic::AtomicU32,
+    height: std::sync::atomic::AtomicU32,
+}
+
+impl Sending {
+    /// One more picture went out, this high. Only the Windows pipeline sends pictures (ADR-0056).
+    #[cfg(windows)]
+    pub fn sent(&self, height: u32) {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.frames.fetch_add(1, Relaxed);
+        self.height.store(height, Relaxed);
+    }
+
+    /// Pictures sent so far (wraps; take differences with `wrapping_sub`), and the last one's height.
+    #[must_use]
+    pub fn now(&self) -> (u32, u32) {
+        use std::sync::atomic::Ordering::Relaxed;
+        (self.frames.load(Relaxed), self.height.load(Relaxed))
+    }
+}
+
 /// What the panel of the viewer's window shows.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ViewStatus {
     /// Pictures are arriving.
@@ -241,8 +271,9 @@ pub struct ViewStatus {
     pub height: u32,
     /// Pictures in the last second.
     pub fps: u32,
-    /// How many are watching, you included.
-    pub viewers: u32,
+    /// Who is watching: you first, then the others by id (ADR-0100). Their avatars are
+    /// the panel's group, their number its "N смотрят".
+    pub watchers: Vec<String>,
     /// The stream comes with sound.
     pub sound: bool,
     /// Your line cannot carry the stream, so a lighter picture comes (ADR-0065).
@@ -297,6 +328,11 @@ mod other {
         pub fn sound_problem(&self) -> Option<String> {
             let Self = self;
             None
+        }
+
+        pub fn sending(&self) -> Arc<super::Sending> {
+            let Self = self;
+            Arc::default()
         }
 
         #[allow(clippy::unused_async, reason = "the same signature as on Windows")]

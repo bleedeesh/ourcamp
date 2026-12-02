@@ -44,6 +44,7 @@ pub struct JoinMember {
 /// Joins a voice channel (leaving any previous one). Resolves once connected.
 #[tauri::command]
 pub async fn voice_join_channel(
+    app: tauri::AppHandle,
     state: State<'_, EngineState>,
     camps_state: State<'_, CampsState>,
     camp_id: String,
@@ -73,6 +74,8 @@ pub async fn voice_join_channel(
         engine.join_channel(access, &specs).await
     }
     .await;
+    // In a channel now, or out of the old one (ADR-0101).
+    crate::overlay::sync(&app).await;
     result.inspect_err(|e| eprintln!("[ourcamp] join {camp_id}/{channel_id}: {e}"))
 }
 
@@ -284,11 +287,13 @@ pub fn stream_place(
 
 /// Leaves the current channel.
 #[tauri::command]
-pub async fn voice_leave_channel(state: State<'_, EngineState>) -> Result<(), String> {
-    engine(&state)?
-        .leave_channel()
-        .await
-        .inspect_err(|e| eprintln!("[ourcamp] leave: {e}"))
+pub async fn voice_leave_channel(
+    app: tauri::AppHandle,
+    state: State<'_, EngineState>,
+) -> Result<(), String> {
+    let left = engine(&state)?.leave_channel().await;
+    crate::overlay::sync(&app).await;
+    left.inspect_err(|e| eprintln!("[ourcamp] leave: {e}"))
 }
 
 /// Sets a member's local volume (0–200 %).
@@ -313,15 +318,28 @@ pub fn voice_set_local_mute(
 
 /// Mutes or unmutes the local microphone.
 #[tauri::command]
-pub fn voice_set_mic_muted(state: State<'_, EngineState>, muted: bool) -> Result<(), String> {
-    engine(&state)?.set_mic_muted(muted);
+pub fn voice_set_mic_muted(
+    app: tauri::AppHandle,
+    state: State<'_, EngineState>,
+    muted: bool,
+) -> Result<(), String> {
+    let engine = engine(&state)?;
+    engine.set_mic_muted(muted);
+    crate::overlay::tell_own_voice(&app, &engine);
     Ok(())
 }
 
 /// Turns all incoming sound off or on.
 #[tauri::command]
-pub fn voice_set_deafened(state: State<'_, EngineState>, deafened: bool) -> Result<(), String> {
-    engine(&state)?.set_deafened(deafened)
+pub fn voice_set_deafened(
+    app: tauri::AppHandle,
+    state: State<'_, EngineState>,
+    deafened: bool,
+) -> Result<(), String> {
+    let engine = engine(&state)?;
+    let result = engine.set_deafened(deafened);
+    crate::overlay::tell_own_voice(&app, &engine);
+    result
 }
 
 // ---- camps (ADR-0020) ----
@@ -402,6 +420,44 @@ pub async fn camp_move_member(
     channel_id: String,
 ) -> Result<(), String> {
     camps(&state)?.move_member(&id, &user_id, &channel_id).await
+}
+
+/// Adds a campfire or a chat to the open camp (ADR-0098).
+#[tauri::command]
+pub async fn camp_create_channel(
+    state: State<'_, CampsState>,
+    id: String,
+    name: String,
+    kind: oc_proto::ChannelKind,
+    closed: bool,
+) -> Result<(), String> {
+    camps(&state)?
+        .create_channel(&id, &name, kind, closed)
+        .await
+}
+
+/// Renames a channel of the open camp, closes or opens a campfire (ADR-0098).
+#[tauri::command]
+pub async fn camp_change_channel(
+    state: State<'_, CampsState>,
+    id: String,
+    channel_id: String,
+    name: Option<String>,
+    closed: Option<bool>,
+) -> Result<(), String> {
+    camps(&state)?
+        .change_channel(&id, &channel_id, oc_proto::ChannelChange { name, closed })
+        .await
+}
+
+/// Removes a channel of the open camp; admins only (ADR-0098).
+#[tauri::command]
+pub async fn camp_delete_channel(
+    state: State<'_, CampsState>,
+    id: String,
+    channel_id: String,
+) -> Result<(), String> {
+    camps(&state)?.delete_channel(&id, &channel_id).await
 }
 
 /// Kicks someone of a lower rank out of the open camp (ADR-0033).

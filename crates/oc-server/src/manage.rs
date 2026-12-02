@@ -7,10 +7,12 @@
 
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use oc_proto::{AvatarFormat, CampEvent, Channel, ChannelKind, Role};
 use tokio::sync::broadcast;
 
+use crate::passes::Passes;
 use crate::presence::Refresh;
 use crate::rooms::{RoomError, RoomService};
 use crate::store::{Author, Deleted, Posted, Store, StoreError};
@@ -27,7 +29,7 @@ pub enum ManageError {
     NotFound,
     /// Empty, or longer than the limit (the limit is in the variant).
     BadName(usize),
-    /// The AFK campfire stays (ADR-0025).
+    /// The AFK campfire stays, and stays open (ADR-0025, 0098).
     AfkIsPermanent,
     /// The database refused.
     Store(StoreError),
@@ -35,7 +37,7 @@ pub enum ManageError {
     RoomNotClosed(RoomError),
     /// Moving someone who is not in voice right now.
     NotInVoice,
-    /// Moving someone into a chat: only campfires have voice.
+    /// Moving someone into a chat, or closing one: only campfires have voice.
     NotACampfire,
     /// LiveKit refused the voice part of the action.
     LiveKit(RoomError),
@@ -46,7 +48,7 @@ impl fmt::Display for ManageError {
         match self {
             Self::NotFound => write!(f, "no such member or channel"),
             Self::BadName(max) => write!(f, "a name is 1 to {max} characters"),
-            Self::AfkIsPermanent => write!(f, "the AFK campfire cannot be removed"),
+            Self::AfkIsPermanent => write!(f, "the AFK campfire cannot be removed or closed"),
             Self::Store(e) => write!(f, "{e}"),
             Self::RoomNotClosed(e) => write!(f, "channel removed, its room was not: {e}"),
             Self::NotInVoice => write!(f, "the member is not in voice"),
@@ -108,20 +110,24 @@ pub struct Manager {
     rooms: Arc<RoomService>,
     refresh: Arc<Refresh>,
     directives: broadcast::Sender<Directive>,
+    /// Who was moved into a closed campfire (ADR-0098).
+    passes: Arc<Passes>,
 }
 
 impl Manager {
     pub(crate) fn new(
-        store: Arc<Mutex<Store>>,
-        rooms: Arc<RoomService>,
-        refresh: Arc<Refresh>,
-        directives: broadcast::Sender<Directive>,
+        store: &Arc<Mutex<Store>>,
+        rooms: &Arc<RoomService>,
+        refresh: &Arc<Refresh>,
+        directives: &broadcast::Sender<Directive>,
+        passes: &Arc<Passes>,
     ) -> Self {
         Self {
-            store,
-            rooms,
-            refresh,
-            directives,
+            store: Arc::clone(store),
+            rooms: Arc::clone(rooms),
+            refresh: Arc::clone(refresh),
+            directives: directives.clone(),
+            passes: Arc::clone(passes),
         }
     }
 
@@ -225,9 +231,75 @@ impl Manager {
         new_name: &str,
         kind: ChannelKind,
     ) -> Result<Channel, ManageError> {
+        self.add_channel(new_name, kind, false).await
+    }
+
+    /// Adds a campfire or a chat, a campfire closed from the start if `closed` (ADR-0098).
+    ///
+    /// # Errors
+    /// [`ManageError::BadName`], [`ManageError::NotACampfire`] for a closed chat,
+    /// [`ManageError::Store`].
+    pub async fn add_channel(
+        &self,
+        new_name: &str,
+        kind: ChannelKind,
+        closed: bool,
+    ) -> Result<Channel, ManageError> {
         let new_name = name(new_name, MAX_CHANNEL_NAME)?.to_owned();
-        self.change(move |s| Ok(s.create_channel(&new_name, kind)?))
-            .await
+        if closed && kind != ChannelKind::Voice {
+            return Err(ManageError::NotACampfire);
+        }
+        self.change(move |s| {
+            let mut channel = s.create_channel(&new_name, kind)?;
+            if closed {
+                s.set_channel_closed(&channel.id, true)?;
+                channel.closed = true;
+            }
+            Ok(channel)
+        })
+        .await
+    }
+
+    /// Closes a campfire or opens it (ADR-0098). Whoever sits there stays; closing only
+    /// keeps others from coming in by themselves.
+    ///
+    /// # Errors
+    /// [`ManageError::NotFound`], [`ManageError::NotACampfire`],
+    /// [`ManageError::AfkIsPermanent`], [`ManageError::Store`].
+    pub async fn set_channel_closed(&self, id: &str, closed: bool) -> Result<(), ManageError> {
+        let id = id.to_owned();
+        self.change(move |s| match s.channel(&id)? {
+            None => Err(ManageError::NotFound),
+            Some(c) if c.kind != ChannelKind::Voice => Err(ManageError::NotACampfire),
+            Some(c) if c.afk => Err(ManageError::AfkIsPermanent),
+            Some(_) => {
+                s.set_channel_closed(&id, closed)?;
+                Ok(())
+            }
+        })
+        .await
+    }
+
+    /// Whether `user_id` of `role` may come into the campfire `channel` (ADR-0098): any
+    /// campfire that is not closed; a closed one with the rights to, with a pass from a
+    /// move, or when already sitting there (a reconnect after the pass was lost with a
+    /// restart of the server).
+    ///
+    /// # Errors
+    /// [`ManageError::LiveKit`].
+    pub(crate) async fn may_enter(
+        &self,
+        user_id: &str,
+        role: Role,
+        channel: &Channel,
+    ) -> Result<bool, ManageError> {
+        if !channel.closed || role.enters_closed() {
+            return Ok(true);
+        }
+        if self.passes.admits(user_id, &channel.id, Instant::now()) {
+            return Ok(true);
+        }
+        Ok(self.seat(user_id).await?.as_deref() == Some(channel.id.as_str()))
     }
 
     /// Renames a channel (the AFK campfire too).
@@ -377,20 +449,25 @@ impl Manager {
     /// [`ManageError::NotInVoice`], [`ManageError::LiveKit`].
     pub async fn move_member(&self, user_id: &str, channel_id: &str) -> Result<(), ManageError> {
         let (id, channel) = (user_id.to_owned(), channel_id.to_owned());
-        self.read(move |s| {
-            let member = s.members()?.into_iter().any(|m| m.user_id == id);
-            match s.channel(&channel)? {
-                _ if !member => Err(ManageError::NotFound),
-                None => Err(ManageError::NotFound),
-                Some(c) if c.kind != ChannelKind::Voice => Err(ManageError::NotACampfire),
-                Some(_) => Ok(()),
-            }
-        })
-        .await?;
+        let closed = self
+            .read(move |s| {
+                let member = s.members()?.into_iter().any(|m| m.user_id == id);
+                match s.channel(&channel)? {
+                    _ if !member => Err(ManageError::NotFound),
+                    None => Err(ManageError::NotFound),
+                    Some(c) if c.kind != ChannelKind::Voice => Err(ManageError::NotACampfire),
+                    Some(c) => Ok(c.closed),
+                }
+            })
+            .await?;
         match self.seat(user_id).await? {
             None => Err(ManageError::NotInVoice),
             Some(room) if room == channel_id => Ok(()),
             Some(_) => {
+                // Before the event: their app asks for a token as soon as it hears.
+                if closed {
+                    self.passes.give(user_id, channel_id, Instant::now());
+                }
                 self.tell(
                     user_id,
                     CampEvent::Moved {

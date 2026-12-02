@@ -8,13 +8,14 @@ import {
   saveStreamVolume,
   viewersText,
   waitingText,
+  watcherGroup,
   type ViewStatus,
   streamerOf,
 } from "./stream-view.ts";
 import type { CampState } from "../engine/camp-api.ts";
 
-const live: ViewStatus = { live: true, height: 1080, fps: 60, viewers: 3, sound: true, reduced: false };
-const off: ViewStatus = { live: false, height: 0, fps: 0, viewers: 1, sound: false, reduced: false };
+const live: ViewStatus = { live: true, height: 1080, fps: 60, watchers: ["me", "anya", "vera"], sound: true, reduced: false };
+const off: ViewStatus = { live: false, height: 0, fps: 0, watchers: ["me"], sound: false, reduced: false };
 
 test("the volume of streams is remembered, and a bad memory gives the default", () => {
   const stored = new Map<string, string>();
@@ -46,6 +47,28 @@ test("the quality shows only while there is a picture", () => {
   assert.equal(qualityText(live), "1080p · 60 fps");
   assert.equal(qualityText(off), "");
   assert.equal(qualityText({ ...live, height: 720, fps: 30, reduced: true }), "720p · 30 fps · слабый канал");
+});
+
+test("the group shows five faces, or four and how many more", () => {
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => `u${i}`);
+  const three = watcherGroup(null, ids(3));
+  assert.deepEqual(three.faces.map((f) => f.id), ["u0", "u1", "u2"]);
+  assert.equal(three.more, 0);
+  assert.equal(watcherGroup(null, ids(5)).faces.length, 5);
+  const nine = watcherGroup(null, ids(9));
+  assert.equal(nine.faces.length, 4);
+  assert.equal(nine.more, 5);
+});
+
+test("a viewer in the snapshot has their name and avatar, a stranger a placeholder", () => {
+  const state = {
+    members: [{ userId: "anya", name: "Аня", role: "member", avatar: "abc" }],
+  } as unknown as CampState;
+  const [anya, stranger] = watcherGroup(state, ["anya", "gone"]).faces;
+  assert.equal(anya?.name, "Аня");
+  assert.equal(anya?.avatar, "abc");
+  assert.equal(stranger?.name, "Участник");
+  assert.equal(stranger?.avatar, null);
 });
 
 test("the verb agrees with the number of viewers", () => {

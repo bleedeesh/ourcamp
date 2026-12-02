@@ -31,9 +31,9 @@ use std::io;
 
 use oc_invite::{Host, Invite, InviteKind, Token};
 use oc_proto::{
-    CampInfo, CampKey, Challenge, ChatMessage, CurrentInvite, ErrorCode, History, InviteInfo,
-    LoginRequest, LoginResponse, MoveMember, NewMessage, PhotoUploaded, Role, RoomToken, SetName,
-    SetSilenced, API_VERSION,
+    CampInfo, CampKey, Challenge, Channel, ChannelChange, ChatMessage, CurrentInvite, ErrorCode,
+    History, InviteInfo, LoginRequest, LoginResponse, MoveMember, NewChannel, NewMessage,
+    PhotoUploaded, Role, RoomToken, SetName, SetSilenced, API_VERSION,
 };
 pub use oc_tls::Trust;
 
@@ -305,6 +305,57 @@ impl CampClient {
             .await
     }
 
+    /// Adds a campfire or a chat; a moderator's or admin's right ([`Role::edits_channels`],
+    /// ADR-0098).
+    ///
+    /// # Errors
+    /// [`ErrorCode::Forbidden`], [`ErrorCode::BadRequest`] (name, a closed chat),
+    /// [`ErrorCode::Unauthorized`].
+    pub async fn create_channel(
+        &self,
+        session: &Session,
+        channel: &NewChannel,
+    ) -> Result<Channel, ClientError> {
+        self.http
+            .post("/api/v1/channels", Some(&session.token), channel)
+            .await
+    }
+
+    /// Renames a channel, closes or opens a campfire ([`Role::edits_channels`], ADR-0098).
+    ///
+    /// # Errors
+    /// [`ErrorCode::Forbidden`] (also for closing the AFK campfire),
+    /// [`ErrorCode::BadRequest`], [`ErrorCode::NotFound`], [`ErrorCode::Unauthorized`].
+    pub async fn change_channel(
+        &self,
+        session: &Session,
+        channel_id: &str,
+        change: &ChannelChange,
+    ) -> Result<(), ClientError> {
+        self.http
+            .put_no_content(
+                &format!("/api/v1/channels/{channel_id}"),
+                &session.token,
+                change,
+            )
+            .await
+    }
+
+    /// Removes a channel; admins only ([`Role::removes_channels`], ADR-0098).
+    ///
+    /// # Errors
+    /// [`ErrorCode::Forbidden`] (also for the AFK campfire), [`ErrorCode::NotFound`],
+    /// [`ErrorCode::Unauthorized`].
+    pub async fn delete_channel(
+        &self,
+        session: &Session,
+        channel_id: &str,
+    ) -> Result<(), ClientError> {
+        self.http
+            .delete_authorized(&format!("/api/v1/channels/{channel_id}"), &session.token)
+            .await
+    }
+
     /// Asks for a place for a stream before starting one (ADR-0091). A server older than
     /// that answers [`ErrorCode::NotFound`]: it has no limit.
     ///
@@ -494,7 +545,8 @@ impl CampClient {
     ///
     /// # Errors
     /// [`ErrorCode::Unauthorized`] for an expired session, [`ErrorCode::NotFound`] for an
-    /// unknown channel.
+    /// unknown channel, [`ErrorCode::ChannelClosed`] for a closed campfire one may not enter
+    /// by oneself (ADR-0098).
     pub async fn room_token(
         &self,
         session: &Session,

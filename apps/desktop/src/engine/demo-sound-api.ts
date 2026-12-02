@@ -15,7 +15,16 @@ export class DemoSoundApi implements SoundApi {
     talkKey: null,
     talkKeyWorks: true,
     noiseSuppression: true,
-    cues: { micOff: true, micOn: true, joined: true, left: true, streamStarted: true },
+    cues: {
+      micOff: true,
+      micOn: true,
+      joined: true,
+      left: true,
+      streamStarted: true,
+      streamStopped: true,
+      viewerJoined: true,
+      viewerLeft: true,
+    },
     echoCancellation: true,
   };
 

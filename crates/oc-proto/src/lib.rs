@@ -319,6 +319,10 @@ pub struct Channel {
     /// mic and sound off (ADR-0025). Absent in older camps' answers = `false`.
     #[serde(default)]
     pub afk: bool,
+    /// A closed campfire (ADR-0098): moderators and admins come in by themselves, anyone
+    /// else only when one of them moves them in. Absent in older camps' answers = `false`.
+    #[serde(default)]
+    pub closed: bool,
 }
 
 /// `GET /api/v1/camp`.
@@ -414,6 +418,25 @@ impl Role {
     pub fn governs(self, target: Role) -> bool {
         self >= Role::Moderator && target < self
     }
+
+    /// Whether this role may add channels, rename them, close and open them (ADR-0098).
+    #[must_use]
+    pub fn edits_channels(self) -> bool {
+        self >= Role::Moderator
+    }
+
+    /// Whether this role may remove channels (ADR-0098): admins only — a removed chat takes
+    /// its messages with it.
+    #[must_use]
+    pub fn removes_channels(self) -> bool {
+        self >= Role::Admin
+    }
+
+    /// Whether this role comes into a closed campfire by itself (ADR-0098).
+    #[must_use]
+    pub fn enters_closed(self) -> bool {
+        self >= Role::Moderator
+    }
 }
 
 /// `PUT /api/v1/members/{userId}/silenced` (ADR-0033).
@@ -451,6 +474,33 @@ pub struct SetName {
 pub struct MoveMember {
     /// The voice channel to move them to.
     pub channel_id: String,
+}
+
+/// `POST /api/v1/channels` (ADR-0098): a moderator or admin adds a channel; the answer is
+/// the [`Channel`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewChannel {
+    /// Display name, 1 to 32 characters.
+    pub name: String,
+    /// Campfire or chat.
+    #[serde(default)]
+    pub kind: ChannelKind,
+    /// Closed from the start; campfires only.
+    #[serde(default)]
+    pub closed: bool,
+}
+
+/// `PUT /api/v1/channels/{id}` (ADR-0098): what changes; what is absent stays.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelChange {
+    /// New display name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Closed or open; campfires only, never the AFK one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<bool>,
 }
 
 /// Successful login.
@@ -651,6 +701,9 @@ pub enum ErrorCode {
     TooFast,
     /// The server carries as many streams as its owner allows (ADR-0091).
     TooManyStreams,
+    /// The campfire is closed: only moderators and admins come in by themselves, others
+    /// when moved in (ADR-0098).
+    ChannelClosed,
     /// Server-side failure.
     Internal,
 }
@@ -778,6 +831,7 @@ mod tests {
                 name: "Chat".into(),
                 kind: ChannelKind::Text,
                 afk: false,
+                closed: false,
             }],
             members: vec![MemberInfo {
                 user_id: "u".into(),

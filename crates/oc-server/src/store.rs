@@ -263,9 +263,22 @@ impl Store {
             tx.commit()?;
         }
         self.migrate_chats(version)?;
+        self.migrate_closed(version)?;
         if version == 0 {
             seed_new_camp(&self.conn)?;
         }
+        Ok(())
+    }
+
+    /// Closed campfires (schema v10, ADR-0098).
+    fn migrate_closed(&mut self, version: i64) -> StoreResult<()> {
+        if version >= 10 {
+            return Ok(());
+        }
+        let tx = self.conn.transaction()?;
+        tx.execute_batch("ALTER TABLE channels ADD COLUMN closed INTEGER NOT NULL DEFAULT 0;")?;
+        tx.pragma_update(None, "user_version", 10)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -318,17 +331,8 @@ impl Store {
                 })?;
         let mut stmt = self
             .conn
-            .prepare("SELECT id, name, kind, afk FROM channels ORDER BY position")?;
-        let channels = stmt
-            .query_map([], |r| {
-                Ok(Channel {
-                    id: r.get(0)?,
-                    name: r.get(1)?,
-                    kind: channel_kind(&r.get::<_, String>(2)?),
-                    afk: r.get(3)?,
-                })
-            })?
-            .collect::<Result<_, _>>()?;
+            .prepare("SELECT id, name, kind, afk, closed FROM channels ORDER BY position")?;
+        let channels = stmt.query_map([], channel_row)?.collect::<Result<_, _>>()?;
         Ok(Camp {
             name,
             channels,
@@ -679,7 +683,21 @@ impl Store {
             name: name.to_owned(),
             kind,
             afk: false,
+            closed: false,
         })
+    }
+
+    /// Closes a campfire or opens it (ADR-0098). `false`: no such channel. The caller
+    /// checks that it is a campfire and not the AFK one.
+    ///
+    /// # Errors
+    /// On database failure.
+    pub fn set_channel_closed(&self, id: &str, closed: bool) -> StoreResult<bool> {
+        let changed = self.conn.execute(
+            "UPDATE channels SET closed = ?2 WHERE id = ?1",
+            params![id, closed],
+        )?;
+        Ok(changed > 0)
     }
 
     /// Renames a channel. `false`: no such channel.
@@ -716,16 +734,9 @@ impl Store {
         Ok(self
             .conn
             .query_row(
-                "SELECT id, name, kind, afk FROM channels WHERE id = ?1",
+                "SELECT id, name, kind, afk, closed FROM channels WHERE id = ?1",
                 [id],
-                |r| {
-                    Ok(Channel {
-                        id: r.get(0)?,
-                        name: r.get(1)?,
-                        kind: channel_kind(&r.get::<_, String>(2)?),
-                        afk: r.get(3)?,
-                    })
-                },
+                channel_row,
             )
             .optional()?)
     }
@@ -745,6 +756,17 @@ impl Store {
             .optional()?
             .is_some())
     }
+}
+
+/// A channel from `SELECT id, name, kind, afk, closed`.
+fn channel_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Channel> {
+    Ok(Channel {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        kind: channel_kind(&r.get::<_, String>(2)?),
+        afk: r.get(3)?,
+        closed: r.get(4)?,
+    })
 }
 
 fn role_str(role: Role) -> &'static str {

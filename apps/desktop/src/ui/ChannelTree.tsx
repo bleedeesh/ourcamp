@@ -1,11 +1,12 @@
-import type { MouseEvent, PointerEvent } from "react";
-import { canMove } from "../domain/roster.ts";
+import { useState, type MouseEvent, type PointerEvent } from "react";
+import { canMove, editsChannels, mayEnter, selfRole } from "../domain/roster.ts";
 import type { Channel, UserId } from "../domain/types.ts";
 import { DEFAULT_VOLUME } from "../domain/volume.ts";
 import { DROP_ATTRIBUTE, dropTarget } from "@ourcamp/ui/drag.ts";
 import { Icon } from "@ourcamp/ui/Icon.tsx";
 import { DragGhost, useDragMove, type Drag, type Draggable } from "@ourcamp/ui/useDragMove.tsx";
 import { Avatar } from "./Avatar.tsx";
+import { ChannelMenu, NewChannel, type ChannelMenuAt } from "./ChannelEdit.tsx";
 import { useCampsController } from "./camps-context.tsx";
 import { useVoice, useVoiceController } from "./voice-context.tsx";
 
@@ -19,19 +20,30 @@ export function ChannelTree() {
   const channels = useVoice((s) => s.camp.channels);
   const camps = useCampsController();
   const { drag, grab } = useDragMove((userId, channelId) => void camps.moveMember(userId, channelId));
+  // Moderators and admins change channels from here (ADR-0098).
+  const mayEdit = useVoice((s) => editsChannels(selfRole(s.camp, s.selfId)));
+  const [menu, setMenu] = useState<ChannelMenuAt | null>(null);
   return (
     <nav className="tree" aria-label="Голосовые каналы">
       {channels.map((channel) => (
-        <ChannelNode key={channel.id} channel={channel} drag={drag} grab={grab} />
+        <ChannelNode key={channel.id} channel={channel} drag={drag} grab={grab} onMenu={mayEdit ? setMenu : undefined} />
       ))}
+      {mayEdit && <NewChannel />}
       <DragGhost drag={drag} />
+      {menu && <ChannelMenu key={menu.channelId} at={menu} close={() => setMenu(null)} />}
     </nav>
   );
 }
 
-function ChannelNode({ channel, drag, grab }: { channel: Channel } & Dragging) {
-  const voice = useVoiceController();
+function ChannelNode({
+  channel,
+  drag,
+  grab,
+  onMenu,
+}: { channel: Channel; onMenu: ((at: ChannelMenuAt) => void) | undefined } & Dragging) {
+  const camps = useCampsController();
   const current = useVoice((s) => s.channelId === channel.id);
+  const enters = useVoice((s) => mayEnter(s.camp, s.selfId, channel));
   const selfId = useVoice((s) => s.selfId);
   const memberIds = current ? [...channel.memberIds, selfId] : channel.memberIds;
   const lit = memberIds.length > 0;
@@ -46,8 +58,23 @@ function ChannelNode({ channel, drag, grab }: { channel: Channel } & Dragging) {
         type="button"
         className="channel__row"
         aria-current={current ? "true" : undefined}
-        title={channel.afk ? "Отошёл: микрофон и звук выключаются, пока вы здесь" : undefined}
-        onClick={() => void voice.join(channel.id)}
+        aria-disabled={enters ? undefined : "true"}
+        title={
+          channel.afk
+            ? "Отошёл: микрофон и звук выключаются, пока вы здесь"
+            : channel.closed
+              ? "Закрытый канал: сами входят модераторы и админы, остальных переносят они"
+              : undefined
+        }
+        onClick={() => void camps.enter(channel.id)}
+        onContextMenu={(e) => {
+          if (!onMenu) return;
+          e.preventDefault();
+          const rect = e.currentTarget.getBoundingClientRect();
+          const fromPointer = e.clientX !== 0 || e.clientY !== 0;
+          onMenu({ channelId: channel.id, x: fromPointer ? e.clientX : rect.left + 24, y: fromPointer ? e.clientY : rect.bottom });
+        }}
+        aria-haspopup={onMenu ? "dialog" : undefined}
       >
         {channel.afk ? (
           <Icon name="moon" size={20} className="channel__afk" />
@@ -55,7 +82,7 @@ function ChannelNode({ channel, drag, grab }: { channel: Channel } & Dragging) {
           <Icon name="mic" size={20} className={lit ? "channel__voice channel__voice--lit" : "channel__voice"} />
         )}
         <span className="channel__name">{channel.name}</span>
-        {lit && <span className="channel__count">{memberIds.length}</span>}
+        {channel.closed && <Icon name="lock" size={14} label="Закрытый канал" className="channel__lock" />}
       </button>
       {lit && (
         <ul className="channel__members">

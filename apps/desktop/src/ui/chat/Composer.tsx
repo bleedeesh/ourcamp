@@ -126,7 +126,7 @@ export function Composer() {
           aria-busy={sending || undefined}
           onClick={() => void chat.send()}
         >
-          <Icon name="send" size={16} />
+          <Icon name="arrowUp" size={18} />
         </button>
       </div>
       {length > COUNT_FROM && (

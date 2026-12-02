@@ -2026,3 +2026,148 @@ async fn the_ports_watch_stays_open_until_the_camp_stops() {
     );
     let _ = std::fs::remove_dir_all(camp.dir);
 }
+
+// ---- channels from the client, closed campfires (ADR-0098) ----
+
+#[tokio::test]
+async fn moderators_add_and_change_channels_and_only_admins_remove_them() {
+    let room: Room = std::sync::Arc::default();
+    let (upstream, _calls) = fake_twirp_logged(room).await;
+    let camp = camp_with_upstream(&upstream).await;
+    let client = camp.client();
+    let lena = client
+        .login(&DeviceKey::generate(), "Лена", Some(&camp.join()))
+        .await
+        .unwrap();
+    let bob = client
+        .login(&DeviceKey::generate(), "Боб", Some(&camp.join()))
+        .await
+        .unwrap();
+    let mut events = client.events(&lena).await.unwrap();
+    let manager = camp.running.manager();
+    let voice = |name: &str, closed: bool| oc_proto::NewChannel {
+        name: name.into(),
+        kind: ChannelKind::Voice,
+        closed,
+    };
+
+    assert_eq!(
+        api_error(client.create_channel(&lena, &voice("Катка", false)).await),
+        ErrorCode::Forbidden,
+        "a member adds nothing"
+    );
+    manager
+        .set_role(&bob.user_id, Role::Moderator)
+        .await
+        .unwrap();
+    let katka = client
+        .create_channel(&bob, &voice("Катка", true))
+        .await
+        .unwrap();
+    assert!(katka.closed);
+    let state = state_within(&mut events, std::time::Duration::from_secs(5), |s| {
+        s.channels.iter().any(|c| c.id == katka.id)
+    })
+    .await;
+    assert_eq!(
+        state.channels.last().map(|c| c.afk),
+        Some(true),
+        "AFK stays last"
+    );
+    assert_eq!(
+        api_error(
+            client
+                .create_channel(
+                    &bob,
+                    &oc_proto::NewChannel {
+                        name: "Флуд".into(),
+                        kind: ChannelKind::Text,
+                        closed: true,
+                    },
+                )
+                .await
+        ),
+        ErrorCode::BadRequest,
+        "only campfires close"
+    );
+
+    let rename = oc_proto::ChannelChange {
+        name: Some("Ранкед".into()),
+        closed: Some(false),
+    };
+    client
+        .change_channel(&bob, &katka.id, &rename)
+        .await
+        .unwrap();
+    let state = state_within(&mut events, std::time::Duration::from_secs(5), |s| {
+        s.channels.iter().any(|c| c.name == "Ранкед")
+    })
+    .await;
+    assert!(!state.channels.iter().any(|c| c.closed));
+    let close_afk = oc_proto::ChannelChange {
+        name: None,
+        closed: Some(true),
+    };
+    assert_eq!(
+        api_error(client.change_channel(&bob, "afk", &close_afk).await),
+        ErrorCode::Forbidden,
+        "the AFK campfire stays open"
+    );
+
+    assert_eq!(
+        api_error(client.delete_channel(&bob, &katka.id).await),
+        ErrorCode::Forbidden,
+        "a moderator removes nothing"
+    );
+    manager.set_role(&bob.user_id, Role::Admin).await.unwrap();
+    client.delete_channel(&bob, &katka.id).await.unwrap();
+    assert_eq!(
+        api_error(client.delete_channel(&bob, "afk").await),
+        ErrorCode::Forbidden
+    );
+    camp.stop().await;
+}
+
+#[tokio::test]
+async fn a_closed_campfire_lets_in_moderators_and_whoever_they_move_there() {
+    let room: Room = std::sync::Arc::default();
+    let (upstream, _calls) = fake_twirp_logged(room.clone()).await;
+    let camp = camp_with_upstream(&upstream).await;
+    let client = camp.client();
+    let lena = client
+        .login(&DeviceKey::generate(), "Лена", Some(&camp.join()))
+        .await
+        .unwrap();
+    let bob = client
+        .login(&DeviceKey::generate(), "Боб", Some(&camp.join()))
+        .await
+        .unwrap();
+    room.lock().unwrap().push((lena.user_id.clone(), false)); // Лена в голосе, в c0
+    let manager = camp.running.manager();
+    manager
+        .set_role(&bob.user_id, Role::Moderator)
+        .await
+        .unwrap();
+    let closed = manager
+        .add_channel("Штаб", ChannelKind::Voice, true)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        api_error(client.room_token(&lena, &closed.id).await),
+        ErrorCode::ChannelClosed,
+        "a member does not walk in"
+    );
+    client.room_token(&bob, &closed.id).await.unwrap();
+    client.room_token(&lena, "c0").await.unwrap();
+
+    client
+        .move_member(&bob, &lena.user_id, &closed.id)
+        .await
+        .unwrap();
+    client.room_token(&lena, &closed.id).await.unwrap();
+
+    manager.set_channel_closed(&closed.id, false).await.unwrap();
+    client.room_token(&lena, &closed.id).await.unwrap();
+    camp.stop().await;
+}

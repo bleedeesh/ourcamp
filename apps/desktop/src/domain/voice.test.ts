@@ -23,8 +23,8 @@ const camp: Camp = {
   short: "ВК",
   color: "#8E44AD",
   channels: [
-    { id: "lobby", name: "Лобби", afk: false, memberIds: ["artem", "lena"] },
-    { id: "afk", name: "AFK", afk: true, memberIds: [] },
+    { id: "lobby", name: "Лобби", afk: false, closed: false, memberIds: ["artem", "lena"] },
+    { id: "afk", name: "AFK", afk: true, closed: false, memberIds: [] },
   ],
   members: { artem: member("artem"), lena: member("lena"), me: member("me") },
 };

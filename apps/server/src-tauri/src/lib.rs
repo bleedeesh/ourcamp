@@ -407,6 +407,7 @@ pub fn run() {
             manage::server_create_channel,
             manage::server_rename_channel,
             manage::server_delete_channel,
+            manage::server_set_channel_closed,
             manage::server_kick,
             manage::server_move_member,
             manage::server_set_silenced,

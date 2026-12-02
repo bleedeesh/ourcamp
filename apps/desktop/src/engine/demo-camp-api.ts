@@ -121,6 +121,19 @@ export class DemoCampApi implements CampApi {
     return Promise.resolve();
   }
 
+  // The demo camp has no server to keep channels: changes are accepted and forgotten.
+  createChannel(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  changeChannel(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  deleteChannel(): Promise<void> {
+    return Promise.resolve();
+  }
+
   #avatar: Uint8Array | null = null;
 
   profileAvatar(): Promise<Uint8Array | null> {

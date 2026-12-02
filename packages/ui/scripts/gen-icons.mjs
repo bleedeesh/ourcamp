@@ -11,6 +11,7 @@ const [dir, out] = process.argv.slice(2);
 const ICONS = {
   mic: ["mic", '<rect x="9" y="2" width="6" height="13" rx="3" />'],
   micOff: ["mic-off", null],
+  bell: ["bell", '<path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />'],
   headphones: ["headphones", '<rect x="3" y="14" width="5" height="7" rx="2" /><rect x="16" y="14" width="5" height="7" rx="2" />'],
   headphonesOff: ["headphone-off", '<rect x="3" y="14" width="5" height="7" rx="2" />'],
   leave: ["log-out", null],
@@ -25,7 +26,10 @@ const ICONS = {
   keyboard: ["keyboard", null],
   chevron: ["chevron-down", null],
   back: ["chevron-left", null],
+  forward: ["chevron-right", null],
   minimize: ["minus", null],
+  fullscreen: ["maximize", null],
+  fullscreenExit: ["minimize", null],
   close: ["x", null],
   crown: ["crown", "first"],
   moon: ["moon", "same"],
@@ -33,6 +37,8 @@ const ICONS = {
   speaker: ["volume-2", "first"],
   speakerOff: ["volume-x", "first"],
   check: ["check", null],
+  image: ["image-plus", '<circle cx="9" cy="9" r="2" />'],
+  arrowUp: ["arrow-up", null],
   plus: ["plus", null],
   link: ["link", null],
   paste: ["clipboard-paste", '<rect x="8" y="2" width="8" height="4" rx="1" />'],
@@ -42,6 +48,7 @@ const ICONS = {
   hash: ["hash", null],
   move: ["arrow-right-left", null],
   kick: ["user-x", '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2z" /><circle cx="9" cy="7" r="4" />'],
+  lock: ["lock", "first"],
 };
 
 const shapes = (lucide) => {

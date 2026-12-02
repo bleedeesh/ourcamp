@@ -127,6 +127,9 @@ pub struct CuePrefs {
     pub joined: bool,
     pub left: bool,
     pub stream_started: bool,
+    pub stream_stopped: bool,
+    pub viewer_joined: bool,
+    pub viewer_left: bool,
 }
 
 impl Default for CuePrefs {
@@ -137,6 +140,9 @@ impl Default for CuePrefs {
             joined: true,
             left: true,
             stream_started: true,
+            stream_stopped: true,
+            viewer_joined: true,
+            viewer_left: true,
         }
     }
 }
@@ -150,6 +156,9 @@ impl CuePrefs {
             Cue::Joined => self.joined,
             Cue::Left => self.left,
             Cue::StreamStarted => self.stream_started,
+            Cue::StreamStopped => self.stream_stopped,
+            Cue::ViewerJoined => self.viewer_joined,
+            Cue::ViewerLeft => self.viewer_left,
         }
     }
 }
@@ -349,6 +358,18 @@ mod tests {
                 Cue::Left => CuePrefs { left: false, ..all },
                 Cue::StreamStarted => CuePrefs {
                     stream_started: false,
+                    ..all
+                },
+                Cue::StreamStopped => CuePrefs {
+                    stream_stopped: false,
+                    ..all
+                },
+                Cue::ViewerJoined => CuePrefs {
+                    viewer_joined: false,
+                    ..all
+                },
+                Cue::ViewerLeft => CuePrefs {
+                    viewer_left: false,
                     ..all
                 },
             };

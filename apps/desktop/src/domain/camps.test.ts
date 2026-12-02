@@ -26,6 +26,7 @@ const opened = (id: string, name: string, offline = false): OpenCamp => ({
   channels: [
     { id: "c0", name: "Лобби", kind: "voice", afk: false },
     { id: "c1", name: "Катка", kind: "voice", afk: false },
+    { id: "c2", name: "Штаб", kind: "voice", afk: false, closed: true },
   ],
   self: { userId: "me", name: "Дима", role: id === "own" ? "admin" : "member" },
   offline,
@@ -82,6 +83,18 @@ class FakeCampApi implements CampApi {
   moveMember(id: string, userId: string, channelId: string): Promise<void> {
     this.calls.push(`move:${id}:${userId}:${channelId}`);
     return this.failMove ? Promise.reject(new Error(this.failMove)) : Promise.resolve();
+  }
+  createChannel(id: string, name: string, kind: string, closed: boolean): Promise<void> {
+    this.calls.push(`create:${id}:${name}:${kind}:${closed}`);
+    return Promise.resolve();
+  }
+  changeChannel(id: string, channelId: string, change: { name?: string; closed?: boolean }): Promise<void> {
+    this.calls.push(`change:${id}:${channelId}:${change.name ?? "-"}:${change.closed ?? "-"}`);
+    return Promise.resolve();
+  }
+  deleteChannel(id: string, channelId: string): Promise<void> {
+    this.calls.push(`delete:${id}:${channelId}`);
+    return Promise.resolve();
   }
   avatarFetches = 0;
   profile: Uint8Array | null = null;
@@ -211,7 +224,7 @@ test("start reopens the last camp and fills the tree", async () => {
   assert.equal(camp.short, "ВК");
   assert.deepEqual(
     camp.channels.map((c) => c.id),
-    ["c0", "c1"],
+    ["c0", "c1", "c2"],
   );
   assert.equal(voice.store.get().selfId, "me");
   assert.equal(camp.members["me"]?.name, "Дима");
@@ -711,4 +724,43 @@ test("a profile changed in the settings window reaches the join form", async () 
   await tick();
   assert.equal(camps.store.get().displayName, "Дима");
   assert.equal(camps.store.get().name, "Набрал сам", "what you typed stays");
+});
+
+test("a closed campfire lets in moderators and admins by themselves; others are told why (ADR-0098)", async () => {
+  const { api, camps, voice } = setup();
+  api.list_ = {
+    displayName: "Дима",
+    camps: [
+      { id: "vk", name: "Вечерний кооп", role: "member" },
+      { id: "own", name: "Свой", role: "admin" },
+    ],
+    current: "vk",
+  };
+  await camps.start();
+  await camps.enter("c2");
+  assert.equal(voice.store.get().channelId, null, "a member does not walk in");
+  assert.match(camps.store.get().notice ?? "", /^Канал закрыт/);
+  await camps.moveMember("me", "c2");
+  assert.equal(voice.store.get().channelId, null, "nor drags themselves in");
+
+  await camps.switchTo("own");
+  await camps.enter("c2");
+  assert.equal(voice.store.get().channelId, "c2", "the admin does");
+});
+
+test("channels are added, renamed, closed and removed through the camp (ADR-0098)", async () => {
+  const { api, camps } = setup();
+  api.list_ = { displayName: "Дима", camps: [{ id: "own", name: "Свой", role: "admin" }], current: "own" };
+  await camps.start();
+  assert.equal(await camps.createChannel(" Флуд ", "text", true), true);
+  assert.deepEqual(api.calls.slice(-1), ["create:own:Флуд:text:false"], "only campfires close");
+  assert.match(camps.store.get().notice ?? "", /в окне чата/);
+  await camps.createChannel("Штаб 2", "voice", true);
+  assert.deepEqual(api.calls.slice(-1), ["create:own:Штаб 2:voice:true"]);
+  await camps.renameChannel("c1", " Ранкед ");
+  assert.deepEqual(api.calls.slice(-1), ["change:own:c1:Ранкед:-"]);
+  await camps.setChannelClosed("c1", true);
+  assert.deepEqual(api.calls.slice(-1), ["change:own:c1:-:true"]);
+  await camps.deleteChannel("c1");
+  assert.deepEqual(api.calls.slice(-1), ["delete:own:c1"]);
 });

@@ -15,6 +15,14 @@ export interface ChannelInfo {
   /** Campfires are voice; chats (ADR-0044) are text and not in the campfire tree. */
   readonly kind: "voice" | "text";
   readonly afk: boolean;
+  /** A closed campfire (ADR-0098); absent from older camps. */
+  readonly closed?: boolean;
+}
+
+/** What changes in a channel (ADR-0098); what is absent stays. */
+export interface ChannelChange {
+  readonly name?: string;
+  readonly closed?: boolean;
 }
 
 export interface CampList {
@@ -140,6 +148,12 @@ export interface CampApi {
   invite(id: string): Promise<string>;
   /** Moves someone sitting in voice to another campfire; needs the rights (ADR-0029). */
   moveMember(id: string, userId: UserId, channelId: string): Promise<void>;
+  /** Adds a campfire (closed from the start, if asked) or a chat; moderators and admins (ADR-0098). */
+  createChannel(id: string, name: string, kind: "voice" | "text", closed: boolean): Promise<void>;
+  /** Renames a channel, closes or opens a campfire; moderators and admins (ADR-0098). */
+  changeChannel(id: string, channelId: string, change: ChannelChange): Promise<void>;
+  /** Removes a channel; admins only (ADR-0098). */
+  deleteChannel(id: string, channelId: string): Promise<void>;
   /** Your avatar on this device (ADR-0035), or `null`. */
   profileAvatar(): Promise<Uint8Array | null>;
   /** Sets your avatar (a PNG/WebP from `makeAvatar`) or drops it; the open camp gets it at once. */
