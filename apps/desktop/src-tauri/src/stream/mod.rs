@@ -299,6 +299,9 @@ mod other {
         .to_owned()
     }
 
+    /// Your own stream's pictures (ADR-0112); there are none here.
+    pub struct Preview;
+
     pub struct ScreenStream;
 
     #[must_use]
@@ -339,6 +342,11 @@ mod other {
             Arc::default()
         }
 
+        pub fn preview(&self) -> Arc<Preview> {
+            let Self = self;
+            Arc::new(Preview)
+        }
+
         #[allow(clippy::unused_async, reason = "the same signature as on Windows")]
         pub async fn stop(self) {}
     }
@@ -354,6 +362,7 @@ mod other {
             _name: String,
             _window: WebviewWindow,
             _outlet: StreamOutlet,
+            _own: Option<Arc<Preview>>,
         ) -> impl Future<Output = Result<Self, String>> {
             std::future::ready(Err(later()))
         }
@@ -374,6 +383,15 @@ mod other {
         }
 
         pub fn raise(&self) {
+            let Self = self;
+        }
+
+        pub fn is_own(&self) -> bool {
+            let Self = self;
+            false
+        }
+
+        pub fn own_stream(&self, _preview: Arc<Preview>) {
             let Self = self;
         }
 
