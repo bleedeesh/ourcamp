@@ -61,8 +61,10 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
     }
     // An attached chat and the main window move as one (ADR-0103).
     match (window.label(), event) {
-        (windows::MAIN, WindowEvent::Moved(_) | WindowEvent::Resized(_))
-        | (windows::CHAT, WindowEvent::Resized(_)) => chat_dock::follow_main(window.app_handle()),
+        (windows::MAIN, WindowEvent::Moved(_) | WindowEvent::Resized(_)) => {
+            chat_dock::main_changed(window.app_handle());
+        }
+        (windows::CHAT, WindowEvent::Resized(_)) => chat_dock::chat_resized(window.app_handle()),
         (windows::CHAT, WindowEvent::Moved(_)) => chat_dock::follow_chat(window.app_handle()),
         _ => {}
     }

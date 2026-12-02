@@ -34,6 +34,8 @@ const CHAT_SIZE: (f64, f64) = (420.0, 660.0);
 const STREAM_START_SIZE: (f64, f64) = (520.0, 640.0);
 /// Logical size of the settings window, as in the mockup.
 const SETTINGS_SIZE: (f64, f64) = (720.0, 600.0);
+/// `minHeight` of the main window in `tauri.conf.json`, logical pixels.
+const MAIN_MIN_HEIGHT: f64 = 480.0;
 /// Gap between the main window and the chat beside it, in logical pixels.
 const GAP: f64 = 12.0;
 
@@ -60,7 +62,9 @@ pub fn open_chat(app: &AppHandle) -> tauri::Result<()> {
     let chat = builder
         .title(title(CHAT).unwrap_or_default())
         .inner_size(CHAT_SIZE.0, CHAT_SIZE.1)
-        .min_inner_size(340.0, 420.0)
+        // Attached, the two share a height (ADR-0107): the chat goes no lower than the main
+        // window can, or at the limit each would undo the other.
+        .min_inner_size(340.0, if attached { MAIN_MIN_HEIGHT } else { 420.0 })
         .decorations(false)
         .background_color(tauri::window::Color(0x10, 0x10, 0x10, 0xff))
         .visible(false)
