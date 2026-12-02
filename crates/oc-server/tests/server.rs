@@ -2099,11 +2099,12 @@ async fn moderators_add_and_change_channels_and_only_admins_remove_them() {
         .change_channel(&bob, &katka.id, &rename)
         .await
         .unwrap();
+    // The name and the lock are two changes, each with its own snapshot: wait for both.
     let state = state_within(&mut events, std::time::Duration::from_secs(5), |s| {
-        s.channels.iter().any(|c| c.name == "Ранкед")
+        s.channels.iter().any(|c| c.name == "Ранкед") && !s.channels.iter().any(|c| c.closed)
     })
     .await;
-    assert!(!state.channels.iter().any(|c| c.closed));
+    assert!(state.channels.iter().any(|c| c.name == "Ранкед"));
     let close_afk = oc_proto::ChannelChange {
         name: None,
         closed: Some(true),
