@@ -43,10 +43,8 @@
   --radius-l: 12px;
   --radius-xl: 14px;
 
-  /* Speaking ring: gap colour is set per context so the ring floats over its background */
-  --ring-gap: var(--bg-1);
-  --ring-speaking: 0 0 0 2px var(--ring-gap), 0 0 0 4px var(--accent), 0 0 14px 3px rgba(139, 124, 246, 0.45);
-  --ring-idle: 0 0 0 2px var(--ring-gap), 0 0 0 4px transparent;
+  /* Glow around a speaking avatar; the ring itself is an outline set apart from the circle. */
+  --speaking-glow: 0 0 14px 3px rgba(139, 124, 246, 0.45);
 
   color-scheme: dark;
 }

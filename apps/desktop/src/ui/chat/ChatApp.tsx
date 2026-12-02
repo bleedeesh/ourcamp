@@ -1,4 +1,4 @@
-import { useEffect, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type RefObject } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Icon } from "@ourcamp/ui/Icon.tsx";
 import { badgeText, unreadLabel } from "../../domain/chat.ts";
@@ -91,9 +91,29 @@ function ChatTabs() {
   const activeId = useChat((s) => s.activeId);
   const latest = useChat((s) => s.latest);
   const read = useChat((s) => s.read);
+  const strip = useRef<HTMLDivElement>(null);
+  const more = useOverflow(strip, chats.length);
+
+  // The chosen chat is always in sight, however far along the row it is.
+  useEffect(() => {
+    strip.current
+      ?.querySelector('[aria-selected="true"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+  }, [activeId, chats.length]);
+
+  const page = (direction: 1 | -1) => {
+    const el = strip.current;
+    if (el) el.scrollBy({ left: direction * el.clientWidth * 0.7, behavior: "smooth" });
+  };
+
   return (
-    <div className="chat-tabs__wrap">
-      <div className="chat-tabs" role="tablist" aria-label="Чаты сервера">
+    <div className="chat-tabs__wrap" data-more-left={more.left || undefined} data-more-right={more.right || undefined}>
+      {more.left && (
+        <button type="button" className="chat-tabs__more chat-tabs__more--left" aria-label="Чаты левее" tabIndex={-1} onClick={() => page(-1)}>
+          <Icon name="back" size={16} />
+        </button>
+      )}
+      <div ref={strip} className="chat-tabs" role="tablist" aria-label="Чаты сервера">
         {chats.map((c) => {
           const unread = c.id === activeId ? 0 : Math.max(0, (latest[c.id] ?? 0) - (read[c.id] ?? 0));
           return (
@@ -116,8 +136,49 @@ function ChatTabs() {
           );
         })}
       </div>
+      {more.right && (
+        <button type="button" className="chat-tabs__more chat-tabs__more--right" aria-label="Чаты правее" tabIndex={-1} onClick={() => page(1)}>
+          <Icon name="forward" size={16} />
+        </button>
+      )}
     </div>
   );
+}
+
+/**
+ * Whether a row that scrolls sideways has more past its left and right edges, and a plain
+ * mouse wheel that scrolls it: the webview turns the wheel sideways only with Shift held, and
+ * the row has no scrollbar, so without this the chats past the edge could not be reached.
+ */
+function useOverflow(ref: RefObject<HTMLDivElement | null>, items: number) {
+  const [more, setMore] = useState({ left: false, right: false });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const look = () => {
+      const left = el.scrollLeft > 1;
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+      setMore((was) => (was.left === left && was.right === right ? was : { left, right }));
+    };
+    const wheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth) return;
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (delta === 0) return;
+      e.preventDefault();
+      el.scrollLeft += delta;
+    };
+    look();
+    const resized = new ResizeObserver(look);
+    resized.observe(el);
+    el.addEventListener("scroll", look, { passive: true });
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      resized.disconnect();
+      el.removeEventListener("scroll", look);
+      el.removeEventListener("wheel", wheel);
+    };
+  }, [ref, items]);
+  return more;
 }
 
 /** A photo over the whole window; a click or Esc closes it. */

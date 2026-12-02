@@ -38,7 +38,7 @@ export function AvatarPicker({ name, avatar, onChange }: AvatarPickerProps) {
         type="button"
         className="avatar-picker__button"
         aria-label={url === null ? "Выбрать аватарку" : "Сменить аватарку"}
-        style={{ background: avatarColor(name.trim() || "?") }}
+        style={{ background: url === null ? avatarColor(name.trim() || "?") : undefined }}
         onClick={() => fileRef.current?.click()}
       >
         {url === null ? (

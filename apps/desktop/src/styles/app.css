@@ -307,6 +307,11 @@
 
 /* ---------- Avatar + speaking ring ---------- */
 
+/*
+ * The speaking ring is an outline 2 px off the circle, so whatever is under the avatar shows
+ * in the gap. It used to be a shadow painted in the background's colour, which on any other
+ * background (a hovered row, the chat) drew a grey ring around every avatar.
+ */
 .avatar {
   flex-shrink: 0;
   border-radius: 50%;
@@ -314,15 +319,19 @@
   place-items: center;
   color: var(--bg-0);
   font-weight: 700;
-  box-shadow: var(--ring-idle);
-  transition: box-shadow 0.2s;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition:
+    outline-color 0.2s,
+    box-shadow 0.2s;
 }
 
 .avatar[data-speaking] {
-  box-shadow: var(--ring-speaking);
+  outline-color: var(--accent);
+  box-shadow: var(--speaking-glow);
 }
 
-/* A member's own picture (ADR-0035) fills the circle; the ring stays on the circle. */
+/* A member's own picture (ADR-0035) fills the circle; the circle alone clips it, once. */
 .avatar {
   overflow: hidden;
 }
@@ -332,7 +341,6 @@
   height: 100%;
   display: block;
   object-fit: cover;
-  border-radius: 50%;
 }
 
 /* ---------- Avatar in the join form ---------- */
@@ -413,7 +421,6 @@
 /* ---------- Bottom panel ---------- */
 
 .panel {
-  --ring-gap: var(--bg-0);
   padding: 8px;
   display: flex;
   flex-direction: column;
@@ -562,7 +569,6 @@
 /* ---------- Volume menu ---------- */
 
 .volume-menu {
-  --ring-gap: var(--surface);
   position: fixed;
   z-index: 10;
   width: 260px;

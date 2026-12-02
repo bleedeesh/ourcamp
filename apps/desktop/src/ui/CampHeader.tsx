@@ -41,10 +41,6 @@ export function CampHeader() {
         </span>
         <Icon name="chevron" size={16} className="camp-switcher__chevron" />
       </button>
-      {/* Friends arrive with accounts (roadmap M4). */}
-      <button type="button" className="icon-button" aria-label="Друзья" aria-disabled="true" title="Скоро">
-        <Icon name="users" />
-      </button>
       {open && <CampMenu />}
     </div>
   );

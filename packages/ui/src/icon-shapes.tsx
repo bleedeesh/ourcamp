@@ -201,6 +201,14 @@ export const ICONS = {
       </>
     ),
   },
+  forward: {
+    lucide: "chevron-right",
+    stroke: (
+      <>
+        <path d="m9 18 6-6-6-6" />
+      </>
+    ),
+  },
   minimize: {
     lucide: "minus",
     stroke: (
@@ -335,17 +343,12 @@ export const ICONS = {
       </>
     ),
   },
-  send: {
-    lucide: "send",
+  arrowUp: {
+    lucide: "arrow-up",
     stroke: (
       <>
-        <path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.112z" />
-        <path d="m21.854 2.147-10.94 10.939" />
-      </>
-    ),
-    fill: (
-      <>
-        <path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.112z" />
+        <path d="m5 12 7-7 7 7" />
+        <path d="M12 19V5" />
       </>
     ),
   },
@@ -460,6 +463,20 @@ export const ICONS = {
       <>
         <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2z" />
         <circle cx="9" cy="7" r="4" />
+      </>
+    ),
+  },
+  lock: {
+    lucide: "lock",
+    stroke: (
+      <>
+        <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+      </>
+    ),
+    fill: (
+      <>
+        <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
       </>
     ),
   },
