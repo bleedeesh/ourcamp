@@ -130,7 +130,6 @@ pub struct CuePrefs {
     pub stream_stopped: bool,
     pub viewer_joined: bool,
     pub viewer_left: bool,
-    pub chat_message: bool,
 }
 
 impl Default for CuePrefs {
@@ -144,7 +143,6 @@ impl Default for CuePrefs {
             stream_stopped: true,
             viewer_joined: true,
             viewer_left: true,
-            chat_message: true,
         }
     }
 }
@@ -161,7 +159,6 @@ impl CuePrefs {
             Cue::StreamStopped => self.stream_stopped,
             Cue::ViewerJoined => self.viewer_joined,
             Cue::ViewerLeft => self.viewer_left,
-            Cue::ChatMessage => self.chat_message,
         }
     }
 }
@@ -373,10 +370,6 @@ mod tests {
                 },
                 Cue::ViewerLeft => CuePrefs {
                     viewer_left: false,
-                    ..all
-                },
-                Cue::ChatMessage => CuePrefs {
-                    chat_message: false,
                     ..all
                 },
             };

@@ -24,7 +24,6 @@ export class DemoSoundApi implements SoundApi {
       streamStopped: true,
       viewerJoined: true,
       viewerLeft: true,
-      chatMessage: true,
     },
     echoCancellation: true,
   };

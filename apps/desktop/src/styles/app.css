@@ -187,12 +187,6 @@
   min-width: 0;
 }
 
-.channel__count {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-faint);
-}
-
 .campfire--dim {
   opacity: 0.35;
   filter: grayscale(1);

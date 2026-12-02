@@ -279,6 +279,7 @@ impl Camps {
     }
 
     /// This device's user id (same in every camp).
+    #[cfg(test)]
     #[must_use]
     pub fn user_id(&self) -> String {
         self.key.user_id()

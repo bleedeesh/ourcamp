@@ -27,13 +27,11 @@ pub enum Cue {
     ViewerJoined,
     /// Someone stopped watching your stream.
     ViewerLeft,
-    /// A message came into a chat of the camp.
-    ChatMessage,
 }
 
 impl Cue {
     /// Every sound, in the order of [`bank`].
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 8] = [
         Self::MicOff,
         Self::MicOn,
         Self::Joined,
@@ -42,12 +40,11 @@ impl Cue {
         Self::StreamStopped,
         Self::ViewerJoined,
         Self::ViewerLeft,
-        Self::ChatMessage,
     ];
 
     /// The ticks: their pitch in semitones, the seconds between them, and how loud.
     /// Rising means on or in, falling means off or out; your own stream's viewers sound an
-    /// octave up, a chat message between the two.
+    /// octave up.
     const fn score(self) -> Score {
         match self {
             Self::MicOff => Score {
@@ -89,11 +86,6 @@ impl Cue {
                 steps: &[16.0, 12.0],
                 gap: 0.098,
                 level: 0.7,
-            },
-            Self::ChatMessage => Score {
-                steps: &[7.0, 12.0],
-                gap: 0.092,
-                level: 0.8,
             },
         }
     }
@@ -229,7 +221,7 @@ mod tests {
     #[test]
     fn a_tick_is_low_and_muffled() {
         // Almost nothing is left above 4 kHz: it is a soft tick, not a click.
-        let sound = render(Cue::ChatMessage, 48_000);
+        let sound = render(Cue::ViewerJoined, 48_000);
         let mono: Vec<f64> = sound.iter().step_by(2).map(|&v| f64::from(v)).collect();
         let energy = |samples: &[f64]| samples.iter().map(|v| v * v).sum::<f64>();
         // A first difference boosts the top: its share of the whole says how bright it is.

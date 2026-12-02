@@ -18,7 +18,6 @@ export interface CueSettings {
   readonly streamStopped: boolean;
   readonly viewerJoined: boolean;
   readonly viewerLeft: boolean;
-  readonly chatMessage: boolean;
 }
 
 /** The sound settings as Rust has them (`SoundView` in `src-tauri/src/audio/engine.rs`). */

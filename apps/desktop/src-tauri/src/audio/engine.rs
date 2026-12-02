@@ -903,12 +903,6 @@ impl Engine {
         Some(outgoing.stream.sending())
     }
 
-    /// Plays an event sound that comes from outside the voice room (a chat message,
-    /// ADR-0099), if the user keeps it on.
-    pub fn play_cue(&self, cue: Cue) {
-        self.lock().play(cue);
-    }
-
     /// Who the local user is in the open camp (levels and participant updates use it).
     pub fn set_self_id(&self, user_id: &str) {
         user_id.clone_into(&mut self.lock().self_id);
@@ -1035,7 +1029,7 @@ impl Engine {
                 {
                     listener(link);
                 }
-                live.play(Cue::Joined);
+                // Your own coming in is silent: the sound is for those already there (ADR-0099).
                 Ok(())
             }
             Err(e) => {

@@ -96,16 +96,7 @@ fn forward_camp_events(app: &tauri::AppHandle, camps: &Camps) {
         }
     }));
     let to_ui = app.clone();
-    let self_id = camps.user_id();
     camps.set_chat_listener(Arc::new(move |update| {
-        let chat_in_front = to_ui
-            .get_webview_window(windows::CHAT)
-            .is_some_and(|chat| chat.is_focused().unwrap_or(false));
-        if update.sounds(&self_id, chat_in_front) {
-            if let Ok(engine) = commands::engine(&to_ui.state::<EngineState>()) {
-                engine.play_cue(oc_audio::cue::Cue::ChatMessage);
-            }
-        }
         if let Err(e) = tauri::Emitter::emit(&to_ui, CAMP_CHAT_EVENT, update) {
             eprintln!("[ourcamp] camp chat event: {e}");
         }

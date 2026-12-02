@@ -38,8 +38,9 @@ const EVERY: Duration = Duration::from_secs(1);
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Corner {
-    #[default]
     TopLeft,
+    /// Where game windows keep the least: their menus and maps sit on the left and below.
+    #[default]
     TopRight,
     BottomLeft,
     BottomRight,
@@ -54,11 +55,11 @@ pub struct OverlayPrefs {
 }
 
 impl Default for OverlayPrefs {
-    /// On: the user asked for it as a feature, and turning it off is one switch.
+    /// On, top right: the user asked for it as a feature, and turning it off is one switch.
     fn default() -> Self {
         Self {
             enabled: true,
-            corner: Corner::TopLeft,
+            corner: Corner::TopRight,
         }
     }
 }
@@ -185,6 +186,8 @@ fn open(app: &AppHandle, corner: Corner) -> tauri::Result<()> {
         .skip_taskbar(true)
         .focused(false)
         .focusable(false)
+        // Not in your own stream: screen capture skips the window (WDA_EXCLUDEFROMCAPTURE).
+        .content_protected(true)
         .visible(false)
         .build()?;
     // Clicks go to whatever is under it: the game, the desktop.

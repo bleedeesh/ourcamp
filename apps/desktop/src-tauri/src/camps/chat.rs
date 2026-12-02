@@ -49,20 +49,6 @@ pub enum ChatUpdate {
     },
 }
 
-impl ChatUpdate {
-    /// Whether this update deserves the chat sound (ADR-0099): someone else wrote, and the
-    /// chat window is not in front — there the message is already in sight or a tab away.
-    #[must_use]
-    pub fn sounds(&self, self_id: &str, chat_in_front: bool) -> bool {
-        match self {
-            Self::Message { message, .. } => {
-                message.author_id != self_id && !message.deleted && !chat_in_front
-            }
-            Self::Deleted { .. } | Self::Read { .. } => false,
-        }
-    }
-}
-
 /// Receives [`ChatUpdate`]s.
 pub type ChatListener = std::sync::Arc<dyn Fn(ChatUpdate) + Send + Sync>;
 
@@ -377,33 +363,6 @@ mod tests {
         assert!(!valid_hash("../../etc/passwd"));
         assert!(!valid_hash("short"));
         assert!(!valid_hash("AbCdEf012345678/"));
-    }
-
-    #[test]
-    fn only_someone_elses_message_sounds_and_not_while_the_chat_is_in_front() {
-        let message = |author: &str| ChatUpdate::Message {
-            camp_id: "camp".into(),
-            message: ChatMessage {
-                channel_id: "c1".into(),
-                seq: 1,
-                author_id: author.into(),
-                author_name: author.into(),
-                sent_at: 0,
-                text: "привет".into(),
-                photo: None,
-                link: None,
-                deleted: false,
-            },
-        };
-        assert!(message("anya").sounds("me", false));
-        assert!(!message("me").sounds("me", false), "your own");
-        assert!(!message("anya").sounds("me", true), "already in sight");
-        let read = ChatUpdate::Read {
-            camp_id: "camp".into(),
-            channel_id: "c1".into(),
-            seq: 1,
-        };
-        assert!(!read.sounds("me", false));
     }
 
     #[test]

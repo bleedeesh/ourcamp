@@ -33,7 +33,7 @@ const engine: VoiceEngine = isTauri() ? new TauriEngine() : new DemoEngine(DEMO_
 
 /** A browser has no Rust: the layout with a stream going, for the demo. */
 const DEMO_NOW: OverlayNow = {
-  corner: "topLeft",
+  corner: "topRight",
   own: { micMuted: false, deafened: false },
   streaming: true,
   participants: {
@@ -51,7 +51,7 @@ const DEMO_NOW: OverlayNow = {
 export function OverlayApp() {
   const camp = useCampNow(api);
   const avatars = useCampAvatars(api, camp.id);
-  const [corner, setCorner] = useState<Corner>("topLeft");
+  const [corner, setCorner] = useState<Corner>("topRight");
   const [own, setOwn] = useState<OwnVoice>({ micMuted: false, deafened: false });
   const [participants, setParticipants] = useState<ParticipantsUpdate | null>(null);
   const [levels, setLevels] = useState<readonly MemberLevel[]>([]);

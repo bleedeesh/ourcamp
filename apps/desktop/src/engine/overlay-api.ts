@@ -20,7 +20,7 @@ export class TauriOverlayApi implements OverlayApi {
 
 /** For the settings' layout in a browser: remembers the choice until the page closes. */
 export class DemoOverlayApi implements OverlayApi {
-  #prefs: OverlayPrefs = { enabled: true, corner: "topLeft" };
+  #prefs: OverlayPrefs = { enabled: true, corner: "topRight" };
 
   prefs(): Promise<OverlayPrefs> {
     return Promise.resolve(this.#prefs);

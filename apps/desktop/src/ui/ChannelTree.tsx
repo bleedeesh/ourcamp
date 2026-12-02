@@ -83,7 +83,6 @@ function ChannelNode({
         )}
         <span className="channel__name">{channel.name}</span>
         {channel.closed && <Icon name="lock" size={14} label="Закрытый канал" className="channel__lock" />}
-        {lit && <span className="channel__count">{memberIds.length}</span>}
       </button>
       {lit && (
         <ul className="channel__members">
