@@ -33,12 +33,12 @@ const STREAM_INPUT_EVENT = "stream://input";
 /** Must match `READY_EVENT` there. */
 const STREAM_READY_EVENT = "stream://ready";
 
-const NOTHING_YET: ViewStatus = { live: false, height: 0, fps: 0, watchers: [], sound: false, reduced: false };
+const NOTHING_YET: ViewStatus = { live: false, height: 0, fps: 0, watchers: [], sound: false, unreachable: false };
 /** The demo in a browser has no stream: for the layout only. */
 const DEMO_VIEW: StreamView = {
   userId: "lena",
   name: "Лена",
-  status: { live: true, height: 1080, fps: 60, watchers: ["dima", "artem", "max", "olya", "kirill", "sveta", "gena"], sound: true, reduced: false },
+  status: { live: true, height: 1080, fps: 60, watchers: ["dima", "artem", "max", "olya", "kirill", "sveta", "gena"], sound: true, unreachable: false },
 };
 
 const api: CampApi = isTauri() ? new TauriCampApi() : new DemoCampApi();
@@ -62,12 +62,16 @@ export function StreamApp() {
     void invoke("stream_place", rect);
   };
 
+  // After the page has laid out what changed: the next frame but one.
+  const placeSoon = () => requestAnimationFrame(() => requestAnimationFrame(place));
+
   // Keeps the window's state and the page's in step: Esc and a double click on the
   // picture come from Rust, the button from here.
   const setWindowFullscreen = (on: boolean) => {
     fullscreenNow.current = on;
     setFullscreen(on);
-    if (isTauri()) void getCurrentWindow().setFullscreen(on);
+    // The page lays out again once the window has its new size; one more look after that.
+    if (isTauri()) void getCurrentWindow().setFullscreen(on).then(placeSoon);
   };
 
   useEffect(() => {
@@ -115,9 +119,17 @@ export function StreamApp() {
   useEffect(() => {
     const element = picture.current;
     if (!element) return undefined;
+    // The picture's size in the page is not all: the window can be resized or go to a screen
+    // of another scale while it keeps its size in CSS pixels, or move within the page.
     const observer = new ResizeObserver(place);
     observer.observe(element);
-    return () => observer.disconnect();
+    window.addEventListener("resize", placeSoon);
+    const stopScale = isTauri() ? getCurrentWindow().onScaleChanged(placeSoon) : undefined;
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", placeSoon);
+      void stopScale?.then((stop) => stop());
+    };
   }, []);
 
   const status = view?.status ?? NOTHING_YET;

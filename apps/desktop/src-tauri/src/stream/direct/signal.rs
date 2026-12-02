@@ -7,8 +7,7 @@
 //! streamer ──Offer──►  viewer
 //! streamer ◄─Answer──  viewer
 //! streamer ◄─Ice────►  viewer                 (both ways, as candidates come)
-//! streamer ──Layer──►  viewer                 (which picture comes now, for the panel)
-//! streamer ──Relay──►  viewer                 (no way through: take the light layer from the room)
+//! streamer ──Relay──►  viewer                 (no way through this time: another Offer follows)
 //! streamer ──Bye────►  viewer                 (this connection is over)
 //! ```
 //!
@@ -36,9 +35,11 @@ pub enum Signal {
         candidate: String,
     },
     /// Streamer → viewer: the light picture comes now (`true`) or the full one again. Only
-    /// streamers older than ADR-0109 say it; the viewer still understands it.
+    /// streamers older than ADR-0109 say it; it is read and let be.
     Layer { session: u64, light: bool },
-    /// Streamer → viewer: no direct way between you; the light layer is in the room.
+    /// Streamer → viewer: no direct way between you this time; another offer follows
+    /// (ADR-0110). Until ADR-0110 it sent the viewer for the light layer in the room, hence the
+    /// name.
     Relay { session: u64 },
     /// Streamer → viewer: this connection is over.
     Bye { session: u64 },

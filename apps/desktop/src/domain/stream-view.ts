@@ -16,8 +16,8 @@ export interface ViewStatus {
   readonly watchers: readonly UserId[];
   /** The stream comes with sound. */
   readonly sound: boolean;
-  /** Your line cannot carry the stream, so a lighter picture comes (ADR-0065). */
-  readonly reduced: boolean;
+  /** No direct connection to the streamer this time; another is being tried (ADR-0110). */
+  readonly unreachable: boolean;
 }
 
 /** Who the window shows, and how it is going. */
@@ -55,8 +55,7 @@ export function watcherGroup(
 /** "1080p · 60 fps"; empty until there is a picture to speak of. */
 export function qualityText(status: ViewStatus): string {
   if (!status.live || status.height === 0) return "";
-  const numbers = `${status.height}p · ${status.fps} fps`;
-  return status.reduced ? `${numbers} · ${tr("слабый канал", "weak connection")}` : numbers;
+  return `${status.height}p · ${status.fps} fps`;
 }
 
 /** "1 смотрит", "2 смотрят", "21 смотрит": the verb agrees with the number; "3 watching". */
@@ -67,6 +66,9 @@ export function viewersText(viewers: number): string {
 /** What the page shows in the picture's place while there is no picture. */
 export function waitingText(status: ViewStatus, seen: boolean): string {
   if (status.live) return "";
+  if (status.unreachable) {
+    return tr("Нет прямой связи со стримером. Пробуем снова…", "No direct connection to the streamer. Trying again…");
+  }
   return seen ? tr("Стрим закончился", "The stream has ended") : tr("Подключаемся к стриму…", "Connecting to the stream…");
 }
 
