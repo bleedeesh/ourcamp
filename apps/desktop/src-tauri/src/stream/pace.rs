@@ -424,4 +424,54 @@ mod tests {
             times.last().unwrap()
         );
     }
+
+    /// Pictures in pairs, as [`pairs`], with an extra one now and then in a pause: 64–70 a
+    /// second, what the streamer's report showed while the stream jerked for the viewer.
+    fn pairs_and_extras(seconds: f64, extra_every: u32) -> Vec<Instant> {
+        let mut frames = pairs(seconds);
+        let pair = Duration::from_secs_f64(2.0 / 60.0);
+        let extras: Vec<Instant> = (0..frames.len() / 2)
+            .filter(|n| {
+                let mut x = (*n as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                x ^= x >> 29;
+                x.is_multiple_of(u64::from(extra_every))
+            })
+            .map(|n| {
+                let mut x = (n as u64 + 7).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                x ^= x >> 31;
+                // Somewhere in the 28 ms after a pair.
+                frames[2 * n + 1] + Duration::from_micros(2_000 + x % 25_000)
+            })
+            .filter(|at| at.duration_since(frames[0]) < pair * (frames.len() as u32 / 2))
+            .collect();
+        frames.extend(extras);
+        frames.sort();
+        frames
+    }
+
+    #[test]
+    fn a_thinned_source_still_gets_even_times() {
+        for extra_every in [2, 3, 5] {
+            let frames = pairs_and_extras(30.0, extra_every);
+            let rate = frames.len() as f64 / 30.0;
+            let mut pace = Pace::new(60);
+            let least = 1_000_000.0 / 60.0;
+            let mut even = Even::default();
+            let times: Vec<f64> = frames
+                .iter()
+                .filter(|&&at| pace.offer(at))
+                .map(|at| even.of(at.duration_since(frames[0]).as_secs_f64() * 1e6, least) / 1000.0)
+                .collect();
+            let uneven = times[60..]
+                .windows(2)
+                .map(|w| w[1] - w[0])
+                .filter(|step| (step - 16.667).abs() > 4.0)
+                .count();
+            assert!(
+                uneven * 100 <= times.len(),
+                "{rate:.1}/s: {uneven} of {} steps far from a frame",
+                times.len()
+            );
+        }
+    }
 }

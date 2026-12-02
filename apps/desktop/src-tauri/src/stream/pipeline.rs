@@ -791,27 +791,47 @@ struct Numbering {
 }
 
 impl Numbering {
-    /// The number for `frame`, and whether it is a new picture. `again`: a repeat of what was
-    /// sent, which shows nothing new; `same` counts the source's frames that showed the same.
-    fn of(
-        &mut self,
-        frame: &I420Buffer,
-        again: bool,
-        from_source: bool,
-        same: &mut u32,
-    ) -> (u32, bool) {
-        if again {
+    /// Whether a picture of this fingerprint is the one sent last.
+    fn is_sent(&self, print: u64) -> bool {
+        self.print == Some(print)
+    }
+
+    /// The number for a frame sent with the picture of fingerprint `print`, and whether it is
+    /// a new picture; `None`: a repeat of what was sent, which shows nothing new.
+    fn of(&mut self, print: Option<u64>) -> (u32, bool) {
+        let Some(print) = print else {
             return (self.number, false);
-        }
-        let print = fingerprint(frame);
+        };
         let new = self.print.replace(print) != Some(print);
         if new {
             // Never 0: that is no number at all.
             self.number = self.number.wrapping_add(1).max(1);
-        } else if from_source {
-            *same += 1;
         }
         (self.number, new)
+    }
+}
+
+/// What becomes of a frame from the source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Take {
+    /// The picture on the stream already.
+    Same,
+    /// A new picture the pace thins out.
+    Thinned,
+    /// A new picture that goes.
+    Send,
+}
+
+/// What becomes of a frame captured `at` with the picture of fingerprint `print`. The picture
+/// on the stream already is not offered to the pace (ADR-0118): it must not take the place of
+/// a new one the pace would thin out next. A still source is kept up by the repeats.
+fn take(numbering: &Numbering, pace: &mut Pace, at: Instant, print: u64) -> Take {
+    if numbering.is_sent(print) {
+        Take::Same
+    } else if pace.offer(at) {
+        Take::Send
+    } else {
+        Take::Thinned
     }
 }
 
@@ -998,6 +1018,8 @@ fn pump(
     let mut report = Report::default();
     let mut reported = Instant::now();
     let mut numbering = Numbering::default();
+    // The fingerprint of `last`.
+    let mut last_print: Option<u64> = None;
     while !stop.load(Ordering::Relaxed) {
         if frames.gone() {
             eprintln!("[oc-stream] the source is gone");
@@ -1014,11 +1036,20 @@ fn pump(
             Some(frame) => {
                 report.made += 1 + frame.missed;
                 report.missed += frame.missed;
+                let print = fingerprint(&frame.picture);
                 last = Some(frame.picture);
-                if !pace.offer(frame.at) {
-                    report.thinned += 1;
-                    unsent = true;
-                    continue;
+                match take(&numbering, &mut pace, frame.at, print) {
+                    Take::Same => {
+                        report.same += 1;
+                        continue;
+                    }
+                    Take::Thinned => {
+                        last_print = Some(print);
+                        report.thinned += 1;
+                        unsent = true;
+                        continue;
+                    }
+                    Take::Send => last_print = Some(print),
                 }
                 if let Some(before) = last_made.replace(frame.at) {
                     report.note_gap(frame.at.saturating_duration_since(before), interval);
@@ -1059,7 +1090,8 @@ fn pump(
             }
             key = true;
         }
-        let (picture, new) = numbering.of(frame, repeat && !unsent, !repeat, &mut report.same);
+        // A repeat of a frame thinned out still brings its picture: it gets a number.
+        let (picture, new) = numbering.of(if repeat && !unsent { None } else { last_print });
         if let Err(e) = encoding.send(frame, stamps.of(at, new), picture, source, &mut key) {
             eprintln!("[oc-stream] {e}");
             return;
@@ -1105,6 +1137,34 @@ fn start_failed(e: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_same_picture_again_does_not_push_out_a_new_one() {
+        // 60 new pictures a second, and after every sixth the same one again 11 ms later:
+        // 70 frames a second, as the streamer's report showed while the viewer saw jerks.
+        let start = Instant::now() + Duration::from_secs(1);
+        let frames: Vec<(Instant, u64)> = (0..1800_u32)
+            .flat_map(|n| {
+                let at = start + Duration::from_secs_f64(f64::from(n) / 60.0);
+                let again = (n % 6 == 5).then(|| (at + Duration::from_millis(11), u64::from(n)));
+                std::iter::once((at, u64::from(n))).chain(again)
+            })
+            .collect();
+        let mut pace = Pace::new(60);
+        let mut numbering = Numbering::default();
+        let (mut sent, mut thinned, mut same) = (0, 0, 0);
+        for &(at, print) in &frames {
+            match take(&numbering, &mut pace, at, print) {
+                Take::Same => same += 1,
+                Take::Thinned => thinned += 1,
+                Take::Send => {
+                    numbering.of(Some(print));
+                    sent += 1;
+                }
+            }
+        }
+        assert_eq!((sent, thinned, same), (1800, 0, 300));
+    }
     use livekit::track::RemoteVideoTrack;
 
     const fn q(height: u32, fps: u32) -> StreamQuality {
