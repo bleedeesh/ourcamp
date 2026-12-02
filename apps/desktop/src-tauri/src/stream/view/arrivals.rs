@@ -99,7 +99,7 @@ impl Arrivals {
         let ms = |d: Duration| u32::try_from(d.as_millis()).unwrap_or(u32::MAX);
         Some(WatchStats {
             streamer: String::new(),
-            seconds: u32::try_from(over.as_secs()).unwrap_or(u32::MAX),
+            seconds: whole_seconds(over),
             height,
             arrived,
             new,
@@ -112,6 +112,18 @@ impl Arrivals {
             delay_ms: ms(delay),
         })
     }
+}
+
+/// `over` in whole seconds, the nearest: the report goes on a tick of a second, so `over` is
+/// often 10.99 s, and cut down to 10 it made every rate a tenth too high.
+fn whole_seconds(over: Duration) -> u32 {
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a report's seconds, rounded and never negative"
+    )]
+    let seconds = over.as_secs_f64().round().min(f64::from(u32::MAX)) as u32;
+    seconds
 }
 
 /// The new pictures as they went on the screen: the render thread notes them.
@@ -223,6 +235,23 @@ mod tests {
             None,
             "nothing came"
         );
+    }
+
+    #[test]
+    fn a_report_a_tick_late_counts_its_seconds_whole() {
+        let start = Instant::now();
+        let mut arrivals = Arrivals::new(start);
+        let mut steps = Steps::default();
+        let over = REPORT_EVERY + Duration::from_millis(990);
+        for n in 0..659 {
+            arrivals.frame(Some(n + 1), false);
+            steps.shown(start + FRAME * (n + 1));
+        }
+        let stats = arrivals
+            .report(start + over, &mut steps, Duration::ZERO, 1440)
+            .unwrap();
+        assert_eq!(stats.seconds, 11, "659 pictures in 10.99 s are 60 a second");
+        assert_eq!(whole_seconds(Duration::from_millis(10_016)), 10);
     }
 
     #[test]
