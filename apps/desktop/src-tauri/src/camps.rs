@@ -907,6 +907,27 @@ impl Camps {
         }
     }
 
+    /// Tells the open camp — the one voice is in — how our connection fares (ADR-0113). Only for
+    /// the owner's log: a camp older than that, or one out of reach, is simply not told.
+    pub async fn report_link(&self, report: oc_proto::LinkReport) {
+        let Some(id) = self.lock().current.clone() else {
+            return;
+        };
+        let Ok(camp) = self.camp(&id) else {
+            return;
+        };
+        let Ok(client) = camp.client() else {
+            return;
+        };
+        if let Err(ClientError::Api(ErrorCode::Unauthorized)) =
+            client.report_link(&camp.session(), &report).await
+        {
+            if let Ok(session) = self.relogin(&camp, &client).await {
+                let _ = client.report_link(&session, &report).await;
+            }
+        }
+    }
+
     /// Whether `id` is the open camp (the one voice can be in).
     pub fn is_current(&self, id: &str) -> bool {
         self.lock().current.as_deref() == Some(id)

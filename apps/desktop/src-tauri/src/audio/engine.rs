@@ -81,6 +81,9 @@ pub type DisconnectListener = Arc<dyn Fn(Ended) + Send + Sync>;
 /// Receives the connection's quality and ping while in a channel (ADR-0030).
 pub type LinkListener = Arc<dyn Fn(Link) + Send + Sync>;
 
+/// Receives what the camp is told of the connection, for its log (ADR-0113).
+pub type LinkReportListener = Arc<dyn Fn(oc_proto::LinkReport) + Send + Sync>;
+
 /// Receives how your own stream is going (ADR-0054).
 pub type StreamListener = Arc<dyn Fn(OwnStream) + Send + Sync>;
 
@@ -186,6 +189,7 @@ struct Live {
     self_id: String,
     disconnect_listener: Option<DisconnectListener>,
     link_listener: Option<LinkListener>,
+    link_report_listener: Option<LinkReportListener>,
     stream_listener: Option<StreamListener>,
     /// Local volume of the sound of streams, percent; the viewer's page sets it.
     stream_volume: f32,
@@ -387,6 +391,7 @@ impl Engine {
                 listener: None,
                 disconnect_listener: None,
                 link_listener: None,
+                link_report_listener: None,
                 stream_listener: None,
                 stream_volume: 100.0,
                 link: LinkRelay::default(),
@@ -912,6 +917,10 @@ impl Engine {
 
     pub fn set_link_listener(&self, listener: LinkListener) {
         self.lock().link_listener = Some(listener);
+    }
+
+    pub fn set_link_report_listener(&self, listener: LinkReportListener) {
+        self.lock().link_report_listener = Some(listener);
     }
 
     pub fn set_stream_listener(&self, listener: StreamListener) {
@@ -1532,6 +1541,20 @@ impl RoomHost for Host {
             &live.link_listener,
         ) {
             listener(link);
+        }
+    }
+
+    fn link_report(&self, report: oc_proto::LinkReport) {
+        let Some(live) = self.live.upgrade() else {
+            return;
+        };
+        let live = lock(&live);
+        // Only the session in use speaks for us: an old one may still be closing.
+        if live.session.as_ref().map(|s| s.id) != Some(self.session_id) {
+            return;
+        }
+        if let Some(listener) = &live.link_report_listener {
+            listener(report);
         }
     }
 

@@ -148,6 +148,15 @@ fn forward_sound(app: tauri::AppHandle, engine: &Engine) {
 }
 
 /// Tells the main window, which owns the state of the microphone, of a press of the mute key.
+/// What the room measures of the connection goes to the camp, for its owner's log (ADR-0113).
+fn report_links(engine: &Engine, camps: &Arc<Camps>) {
+    let camps = Arc::clone(camps);
+    engine.set_link_report_listener(Arc::new(move |report| {
+        let camps = Arc::clone(&camps);
+        tauri::async_runtime::spawn(async move { camps.report_link(report).await });
+    }));
+}
+
 fn forward_mute_key(app: tauri::AppHandle, engine: &Engine) {
     engine.watch_mute_key(move || {
         if let Err(e) = tauri::Emitter::emit(&app, MUTE_KEY_EVENT, ()) {
@@ -284,6 +293,9 @@ pub fn run() {
             }
             if let Ok(camps) = &camps {
                 forward_camp_events(app.handle(), camps);
+                if let Some(engine) = &for_levels {
+                    report_links(engine, camps);
+                }
             }
             app.manage(camps);
             if let Some(engine) = for_levels {

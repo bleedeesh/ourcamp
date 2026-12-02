@@ -14,6 +14,7 @@
 mod api;
 pub mod certificate;
 pub mod control;
+mod links;
 mod livekit;
 mod manage;
 pub mod network;
@@ -409,6 +410,7 @@ pub async fn start(config: Config) -> Result<Running, StartError> {
         passes,
         shutdown_rx.clone(),
     ));
+    log_links(&state, &state_rx, supervisor.as_ref(), &shutdown_rx);
     // The same number over UDP answers STUN for direct streams (ADR-0081).
     stun::spawn(local_addr, &shutdown_rx).await;
     let (ports, ports_task) = open_ports(config.router, wanted, &shutdown_rx);
@@ -430,6 +432,21 @@ pub async fn start(config: Config) -> Result<Running, StartError> {
         control,
         certificate_task,
     })
+}
+
+/// Whose internet is bad, or the server's, in the log (ADR-0113).
+fn log_links(
+    state: &api::AppState,
+    camp: &watch::Receiver<Arc<oc_proto::CampState>>,
+    livekit: Option<&Supervisor>,
+    shutdown: &watch::Receiver<bool>,
+) {
+    tokio::spawn(links::run(
+        state.link_reports(),
+        camp.clone(),
+        livekit.map(Supervisor::traffic),
+        shutdown.clone(),
+    ));
 }
 
 /// Keeps the ports open on the router, when one was given (ADR-0039). Either way the
