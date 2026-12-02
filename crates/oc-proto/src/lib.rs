@@ -689,7 +689,7 @@ pub enum LinkGrade {
 
 /// A member's connection to the camp as their app measures it, sent while they are in voice
 /// (ADR-0113): what lets the owner's log tell one member's bad internet from the server's.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkReport {
     /// LiveKit's rating.
@@ -706,6 +706,71 @@ pub struct LinkReport {
     /// Jitter of the voices arriving, ms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jitter_ms: Option<u32>,
+    /// How our own stream went since the last report, while we stream (ADR-0115).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<StreamStats>,
+    /// How the stream we watch reached us since the last report (ADR-0115).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub watch: Option<WatchStats>,
+}
+
+/// The streamer's side of a stream over some seconds, for the camp's log (ADR-0115): whether
+/// the source gave the pictures, and how many of them were new.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StreamStats {
+    /// Over how long, s.
+    pub seconds: u32,
+    /// The chosen height.
+    pub height: u32,
+    /// The chosen frames a second.
+    pub fps: u32,
+    /// Frames the source made.
+    pub made: u32,
+    /// Of them, those the capture was too busy for.
+    pub missed: u32,
+    /// Of them, those the pace thinned out: a source faster than the stream.
+    pub thinned: u32,
+    /// Of those sent, the ones showing the same picture as the one before.
+    pub same: u32,
+    /// Frames sent.
+    pub sent: u32,
+    /// Of them, repeats of the last picture while the source gave none.
+    pub repeated: u32,
+    /// New pictures sent: what a viewer can see change.
+    pub new: u32,
+    /// The longest wait between two frames from the source, ms.
+    pub longest_ms: u32,
+    /// The rate the encoder was last given, kbit/s.
+    pub kbps: u32,
+}
+
+/// A viewer's side of a stream over some seconds, for the camp's log (ADR-0115).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WatchStats {
+    /// Whose stream: their `userId`.
+    pub streamer: String,
+    /// Over how long, s.
+    pub seconds: u32,
+    /// The picture's height.
+    pub height: u32,
+    /// Frames that arrived.
+    pub arrived: u32,
+    /// Of them, those with a new picture.
+    pub new: u32,
+    /// New pictures put on the screen.
+    pub shown: u32,
+    /// Of the new pictures, those that came after their moment to be shown.
+    pub late: u32,
+    /// The usual step between two new pictures shown, ms.
+    pub usual_ms: f32,
+    /// The longest such step, ms.
+    pub longest_ms: u32,
+    /// Steps over one and a half of the usual: what the eye sees as a jerk.
+    pub jerks: u32,
+    /// How long pictures waited to be shown evenly, ms.
+    pub delay_ms: u32,
 }
 
 /// How often an app in voice sends its [`LinkReport`].

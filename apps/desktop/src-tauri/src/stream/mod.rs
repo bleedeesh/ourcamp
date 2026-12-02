@@ -181,16 +181,37 @@ pub struct OwnStream {
 #[cfg(not(windows))]
 pub use other::{list_sources, sound_available, ScreenStream, Viewer};
 
-/// What your stream sends, counted as it goes, for the overlay (ADR-0101): the pictures sent
-/// and the height of the last one. Read once a second; atomics, as the stream's thread writes.
+/// What your stream sends, counted as it goes, for the overlay (ADR-0101): the new pictures
+/// sent (a repeat or the same picture again is not one, ADR-0115) and the height of the last
+/// one. Read once a second; atomics, as the stream's thread writes. And how the stream went
+/// over its last seconds, for the camp's log.
 #[derive(Debug, Default)]
 pub struct Sending {
     frames: std::sync::atomic::AtomicU32,
     height: std::sync::atomic::AtomicU32,
+    report: std::sync::Mutex<Option<oc_proto::StreamStats>>,
 }
 
 impl Sending {
-    /// One more picture went out, this high. Only the Windows pipeline sends pictures (ADR-0056).
+    /// How the stream went over the last seconds; replaces one not taken yet.
+    #[cfg(windows)]
+    pub fn put_report(&self, stats: oc_proto::StreamStats) {
+        *self
+            .report
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(stats);
+    }
+
+    /// The newest report not taken yet, for the camp (ADR-0115).
+    pub fn take_report(&self) -> Option<oc_proto::StreamStats> {
+        self.report
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    }
+
+    /// One more new picture went out, this high. Only the Windows pipeline sends pictures
+    /// (ADR-0056).
     #[cfg(windows)]
     pub fn sent(&self, height: u32) {
         use std::sync::atomic::Ordering::Relaxed;
@@ -348,6 +369,11 @@ mod other {
 
         pub fn place(&self, _x: i32, _y: i32, _width: u32, _height: u32) {
             let Self = self;
+        }
+
+        pub fn take_report(&self) -> Option<oc_proto::WatchStats> {
+            let Self = self;
+            None
         }
 
         #[allow(clippy::unused_async, reason = "the same signature as on Windows")]

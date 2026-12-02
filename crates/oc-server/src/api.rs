@@ -25,7 +25,7 @@ use oc_proto::{
 
 use tokio::sync::{broadcast, watch};
 
-use crate::links::LinkReports;
+use crate::links::{self, LinkReports};
 use crate::manage::{Directive, ManageError, Manager};
 use crate::store::{canonical_token, Device, LoginError, Store, StoreResult};
 use crate::streams::StreamPlaces;
@@ -415,12 +415,31 @@ async fn report_link(
     headers: HeaderMap,
     body: Result<Json<LinkReport>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
-    let Json(report) = body?;
+    let Json(mut report) = body?;
     let hash = session_hash(&headers)?;
     let member = state
         .with_store(move |s| s.session_member(&hash))
         .await?
         .ok_or(ApiError(ErrorCode::Unauthorized))?;
+    // How a stream went is logged as it comes: each report covers its own seconds (ADR-0115).
+    if let Some(stream) = report.stream.take() {
+        eprintln!(
+            "[oc-server] stream {}",
+            links::describe_stream(&member.name, &stream)
+        );
+    }
+    if let Some(watch) = report.watch.take() {
+        let camp = Arc::clone(&state.events.borrow());
+        let streamer = camp
+            .members
+            .iter()
+            .find(|m| m.user_id == watch.streamer)
+            .map_or("someone gone", |m| m.name.as_str());
+        eprintln!(
+            "[oc-server] stream {}",
+            links::describe_watch(&member.name, streamer, &watch)
+        );
+    }
     state
         .link_reports
         .put(&member.user_id, report, Instant::now());

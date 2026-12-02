@@ -341,6 +341,9 @@ async fn watch_link(
                     loss_in_pct: measured.loss_in_pct,
                     loss_out_pct: measured.loss_out_pct,
                     jitter_ms: measured.jitter_ms,
+                    // The engine adds how the streams went (ADR-0115).
+                    stream: None,
+                    watch: None,
                 });
             }
         }
