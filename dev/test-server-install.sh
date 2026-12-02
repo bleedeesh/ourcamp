@@ -31,7 +31,8 @@ for _ in $(seq 1 30); do
 done
 [ -n "$up" ] || fail "no status within 30 s"
 printf '%s\n' "$status"
-printf '%s\n' "$status" | grep -q "Ссылка: ourcamp://127.0.0.1/join/" || fail "no friends link in status"
+# The server talks in the system's language (ADR-0104): either wording will do.
+printf '%s\n' "$status" | grep -qE "(Ссылка|Link): ourcamp://127.0.0.1/join/" || fail "no friends link in status"
 pgrep -u ourcamp -x livekit-server >/dev/null || fail "its LiveKit is not running"
 
 echo "--- the owner's commands work"
@@ -50,7 +51,7 @@ for _ in $(seq 1 30); do
 done
 [ -n "$up" ] || fail "no status after the upgrade"
 printf '%s\n' "$status" | grep -q "Проверка" || fail "the camp was lost on upgrade"
-printf '%s\n' "$status" | grep -q "открытый" || fail "--open from server.env not applied"
+printf '%s\n' "$status" | grep -qE " · (открытый|open)$" || fail "--open from server.env not applied"
 
 echo "--- systemctl stop is a clean stop"
 sudo systemctl stop ourcamp-server
