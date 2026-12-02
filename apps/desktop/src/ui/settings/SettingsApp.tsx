@@ -12,17 +12,20 @@ import { TauriCampApi } from "../../engine/tauri-camp-api.ts";
 import { isTauri } from "../../engine/tauri-engine.ts";
 import { TauriSoundApi } from "../../engine/tauri-sound-api.ts";
 import { AvatarPicker } from "../AvatarPicker.tsx";
+import { DemoChatWindowApi, TauriChatWindowApi, type ChatWindowApi } from "../../engine/chat-window-api.ts";
+import { ChatTab } from "./ChatTab.tsx";
 import { NotificationsTab } from "./NotificationsTab.tsx";
 import { OverlayTab } from "./OverlayTab.tsx";
 import { DemoOverlayApi, TauriOverlayApi, type OverlayApi } from "../../engine/overlay-api.ts";
 import { SoundTab } from "./SoundTab.tsx";
 
-type Tab = "sound" | "notifications" | "overlay" | "profile";
+type Tab = "sound" | "notifications" | "overlay" | "chat" | "profile";
 
 const TABS: readonly { readonly id: Tab; readonly title: string; readonly icon: IconName }[] = [
   { id: "sound", title: "Звук", icon: "headphones" },
   { id: "notifications", title: "Уведомления", icon: "bell" },
   { id: "overlay", title: "Оверлей", icon: "screen" },
+  { id: "chat", title: "Чат", icon: "chat" },
   { id: "profile", title: "Профиль", icon: "user" },
 ];
 
@@ -112,6 +115,7 @@ export function SettingsApp() {
   const api = useMemo<CampApi>(() => (isTauri() ? new TauriCampApi() : new DemoCampApi()), []);
   const sound = useMemo<SoundApi>(() => (isTauri() ? new TauriSoundApi() : new DemoSoundApi()), []);
   const overlay = useMemo<OverlayApi>(() => (isTauri() ? new TauriOverlayApi() : new DemoOverlayApi()), []);
+  const chatWindow = useMemo<ChatWindowApi>(() => (isTauri() ? new TauriChatWindowApi() : new DemoChatWindowApi()), []);
   const [tab, setTab] = useState<Tab>("sound");
 
   const minimize = () => {
@@ -159,6 +163,7 @@ export function SettingsApp() {
           {tab === "sound" && <SoundTab api={sound} />}
           {tab === "notifications" && <NotificationsTab api={sound} />}
           {tab === "overlay" && <OverlayTab api={overlay} />}
+          {tab === "chat" && <ChatTab api={chatWindow} />}
         </main>
       </div>
     </div>

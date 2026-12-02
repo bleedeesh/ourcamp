@@ -5,6 +5,7 @@
 
 mod audio;
 mod camps;
+mod chat_dock;
 mod commands;
 mod deep_link;
 mod levels;
@@ -47,11 +48,19 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
         if window.label() == windows::MAIN {
             api.prevent_close();
             let _ = window.hide();
+            chat_dock::hide_with_main(window.app_handle());
         }
         if window.label() == windows::STREAM {
             api.prevent_close();
             tauri::async_runtime::spawn(close_viewer(window.clone()));
         }
+    }
+    // An attached chat and the main window move as one (ADR-0103).
+    match (window.label(), event) {
+        (windows::MAIN, WindowEvent::Moved(_) | WindowEvent::Resized(_))
+        | (windows::CHAT, WindowEvent::Resized(_)) => chat_dock::follow_main(window.app_handle()),
+        (windows::CHAT, WindowEvent::Moved(_)) => chat_dock::follow_chat(window.app_handle()),
+        _ => {}
     }
     // The page's own goodbye does not run when its window goes.
     if matches!(event, WindowEvent::Destroyed) && window.label() == windows::SETTINGS {
@@ -192,6 +201,8 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         updates::update_status,
         updates::update_install,
         overlay::overlay_now,
+        chat_dock::chat_window_prefs,
+        chat_dock::chat_window_set,
         overlay::overlay_prefs,
         overlay::overlay_set,
     ]
@@ -238,6 +249,7 @@ pub fn run() {
                 hold_profile(app, dir);
             }
             app.manage(overlay::Overlay::load(dir.as_ref().ok().cloned()));
+            app.manage(chat_dock::ChatDock::load(dir.as_ref().ok().cloned()));
             let camps: CampsState = dir
                 .and_then(|dir| Camps::load(&dir).map_err(|e| e.to_string()))
                 .map(Arc::new)
@@ -280,6 +292,7 @@ fn show_window(app: &tauri::AppHandle) {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
+    chat_dock::show_with_main(app);
 }
 
 /// The tray icon: a click opens the window, the menu also quits.

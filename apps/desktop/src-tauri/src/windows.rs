@@ -33,9 +33,19 @@ pub fn open_chat(app: &AppHandle) -> tauri::Result<()> {
     if let Some(chat) = app.get_webview_window(CHAT) {
         chat.unminimize()?;
         chat.show()?;
+        crate::chat_dock::follow_main(app);
         return chat.set_focus();
     }
-    let chat = WebviewWindowBuilder::new(app, CHAT, WebviewUrl::App("chat.html".into()))
+    let attached = app
+        .try_state::<crate::chat_dock::ChatDock>()
+        .is_some_and(|dock| dock.attached());
+    let mut builder = WebviewWindowBuilder::new(app, CHAT, WebviewUrl::App("chat.html".into()));
+    // Attached, the chat is the main window's own (ADR-0103): minimized and restored with it,
+    // above it, without a taskbar button of its own.
+    if let (true, Some(main)) = (attached, app.get_webview_window(MAIN)) {
+        builder = builder.parent(&main)?;
+    }
+    let chat = builder
         .title("Чат — OurCamp")
         .inner_size(CHAT_SIZE.0, CHAT_SIZE.1)
         .min_inner_size(340.0, 420.0)
@@ -43,7 +53,11 @@ pub fn open_chat(app: &AppHandle) -> tauri::Result<()> {
         .background_color(tauri::window::Color(0x10, 0x10, 0x10, 0xff))
         .visible(false)
         .build()?;
-    place_beside_main(app, &chat, CHAT_SIZE.0);
+    if attached {
+        crate::chat_dock::follow_main(app);
+    } else {
+        place_beside_main(app, &chat, CHAT_SIZE.0);
+    }
     chat.show()?;
     chat.set_focus()
 }
