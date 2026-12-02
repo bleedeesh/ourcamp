@@ -37,7 +37,7 @@ const hint = (r: Reach) => addressHint(r) ?? "";
 test("each choice says what friends need", () => {
   assert.match(hint(reach()), /той же сети: один роутер/);
   assert.match(hint(reach({ choice: { kind: "detected", which: "radmin" } })), /Radmin VPN. Порты открывать не нужно/);
-  assert.match(hint(reach({ choice: { kind: "custom", host: "x" } })), /7780 и 7882 \(UDP\)/);
+  assert.match(hint(reach({ choice: { kind: "custom", host: "x" } })), /7780 и 7881 \(TCP\), 7882 \(UDP\)/);
   assert.match(hint(reach({ options: [{ kind: "public", ip: "85.1.2.3", grey: false }] })), /из интернета/, "a hosting server");
   assert.match(hint(reach({ choice: { kind: "detected", which: "router" } })), /откроет сам \(UPnP\)/);
 });
