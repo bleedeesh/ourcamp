@@ -25,7 +25,7 @@ export class TauriChatWindowApi implements ChatWindowApi {
 
 /** For the settings' layout in a browser: remembers the choice until the page closes. */
 export class DemoChatWindowApi implements ChatWindowApi {
-  #prefs: ChatWindowPrefs = { attached: false };
+  #prefs: ChatWindowPrefs = { attached: true };
 
   prefs(): Promise<ChatWindowPrefs> {
     return Promise.resolve(this.#prefs);

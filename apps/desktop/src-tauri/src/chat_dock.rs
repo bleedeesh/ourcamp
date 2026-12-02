@@ -18,11 +18,17 @@ use crate::windows::{CHAT, MAIN};
 const FILE: &str = "chat-window.json";
 
 /// What the user chose (the settings' "Чат").
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ChatWindowPrefs {
-    /// Off by default: the chat opens beside the main window and lives on its own, as before.
+    /// On by default; off, the chat opens beside the main window and lives on its own.
     pub attached: bool,
+}
+
+impl Default for ChatWindowPrefs {
+    fn default() -> Self {
+        Self { attached: true }
+    }
 }
 
 impl ChatWindowPrefs {
@@ -414,9 +420,13 @@ mod tests {
     fn the_choice_survives_a_restart_and_a_bad_file_is_the_default() {
         let dir = std::env::temp_dir().join(format!("oc-chat-dock-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let on = ChatWindowPrefs { attached: true };
-        ChatDock::load(Some(dir.clone())).set(on).unwrap();
-        assert_eq!(ChatDock::load(Some(dir.clone())).prefs(), on);
+        assert!(
+            ChatDock::load(Some(dir.clone())).attached(),
+            "attached until chosen otherwise"
+        );
+        let off = ChatWindowPrefs { attached: false };
+        ChatDock::load(Some(dir.clone())).set(off).unwrap();
+        assert_eq!(ChatDock::load(Some(dir.clone())).prefs(), off);
         std::fs::write(dir.join(FILE), b"{oops").unwrap();
         assert_eq!(
             ChatDock::load(Some(dir.clone())).prefs(),
