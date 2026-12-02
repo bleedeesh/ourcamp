@@ -245,7 +245,8 @@ pub struct Sending {
 }
 
 impl Sending {
-    /// One more picture went out, this high.
+    /// One more picture went out, this high. Only the Windows pipeline sends pictures (ADR-0056).
+    #[cfg(windows)]
     pub fn sent(&self, height: u32) {
         use std::sync::atomic::Ordering::Relaxed;
         self.frames.fetch_add(1, Relaxed);
