@@ -22,7 +22,7 @@ No accounts, no central service: you run the server, your friends join with a li
 
 ## Features
 
-- **Screen streaming** up to 1440p at 60 fps with sound, straight to each viewer ([more](#streaming)).
+- **Screen streaming** up to 1440p at 60 fps with sound, through your server to every viewer ([more](#streaming)).
 - **Voice channels in one small window** (380×720): who is where and who is talking, at a glance.
 - **Clear sound:** Opus 48 kHz with FEC and RED, echo cancellation, DeepFilterNet3 noise suppression, automatic gain.
 - **Per-person volume from 0 to 200 %**, separate volume for a stream's sound.
@@ -44,12 +44,11 @@ in their own window while you all keep talking.
 - **Up to 1440p at 60 fps:** 720p, 1080p or 1440p at 30 or 60 fps; 1080p60 by default.
 - **With sound:** a window streams only that app's sound; a whole screen streams everything except OurCamp, so nobody
   hears the voice chat twice.
-- **Straight to each viewer:** the picture goes from the streamer's PC to every viewer over its own WebRTC connection,
-  not through the server. One H.264 encoder (Media Foundation, on the graphics card when there is one), however many
-  watch.
-- **Exactly what the streamer chose:** no quality switching behind anyone's back. When a viewer's line is short, only
-  the bitrate gives way; the resolution and frame rate stay. A viewer who can't be reached is tried again until the
-  connection comes up.
+- **Through the server, to everyone:** the streamer sends one picture to the server, and the server hands it to every
+  viewer — whoever hears the voice sees the stream. One H.264 encoder (Media Foundation, on the graphics card when there
+  is one), however many watch.
+- **Exactly what the streamer chose:** no quality switching behind anyone's back. When the streamer's line is short,
+  only the bitrate gives way, never below half; the resolution and frame rate stay.
 - **Watch your way:** a separate window, full screen, and the stream's sound from 0 to 200 % apart from voices. The
   screen doesn't go to sleep while you watch, and you can open your own stream to see what viewers see.
 - **Fits the host's internet:** the server owner sets the upload speed, and the server lets in as many streams at once

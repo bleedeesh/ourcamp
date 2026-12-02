@@ -16,8 +16,6 @@ export interface ViewStatus {
   readonly watchers: readonly UserId[];
   /** The stream comes with sound. */
   readonly sound: boolean;
-  /** No direct connection to the streamer this time; another is being tried (ADR-0110). */
-  readonly unreachable: boolean;
 }
 
 /** Who the window shows, and how it is going. */
@@ -52,7 +50,7 @@ export function watcherGroup(
   };
 }
 
-/** "1080p · 60 fps"; empty until there is a picture to speak of. */
+/** "1080p · 60 fps"; empty until there is a picture. */
 export function qualityText(status: ViewStatus): string {
   if (!status.live || status.height === 0) return "";
   return `${status.height}p · ${status.fps} fps`;
@@ -66,9 +64,6 @@ export function viewersText(viewers: number): string {
 /** What the page shows in the picture's place while there is no picture. */
 export function waitingText(status: ViewStatus, seen: boolean): string {
   if (status.live) return "";
-  if (status.unreachable) {
-    return tr("Нет прямой связи со стримером. Пробуем снова…", "No direct connection to the streamer. Trying again…");
-  }
   return seen ? tr("Стрим закончился", "The stream has ended") : tr("Подключаемся к стриму…", "Connecting to the stream…");
 }
 

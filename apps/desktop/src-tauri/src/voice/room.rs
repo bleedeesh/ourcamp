@@ -25,7 +25,7 @@ use oc_audio::pcm::i16_to_f32;
 use tauri::async_runtime::JoinHandle;
 
 use super::cues::RoomCues;
-use crate::stream::{LIGHT_TRACK, WATCHING};
+use crate::stream::{STREAM_TRACK, WATCHING};
 
 /// Opus target for voice: 64 kbit/s VBR, mono (ADR-0008).
 const VOICE_BITRATE: u64 = 64_000;
@@ -150,8 +150,6 @@ pub struct VoiceRoom {
     /// `tokio::spawn` internally and panic outside a runtime — e.g. on the UI thread,
     /// where Tauri runs synchronous commands. They enter this handle first.
     runtime: tokio::runtime::Handle,
-    /// The camp's STUN, for direct streams (ADR-0081); `None` for a LiveKit reached directly.
-    stun: Option<String>,
 }
 
 impl VoiceRoom {
@@ -231,18 +229,12 @@ impl VoiceRoom {
             events,
             link,
             runtime: tokio::runtime::Handle::current(),
-            stun: crate::stream::stun_url(&params.url),
         })
     }
 
     /// The room, for what else goes into it (a stream, ADR-0049).
     pub fn room(&self) -> Arc<Room> {
         Arc::clone(&self.room)
-    }
-
-    /// The camp's STUN address for direct streams (ADR-0081).
-    pub fn stun(&self) -> Option<String> {
-        self.stun.clone()
     }
 
     /// Mutes the published microphone; others see it as muted. Callable from any
@@ -659,12 +651,12 @@ fn identities(room: &Room) -> Vec<String> {
 /// Passes what deserves a sound to the host (ADR-0075).
 fn follow_cues(room: &Room, event: &RoomEvent, cues: &mut RoomCues, host: &dyn RoomHost) {
     let cue = match event {
-        // The name, not the kind: the light layer is a stream's sign in the room (ADR-0081),
+        // The name, not the kind: the picture is a stream's sign in the room (ADR-0114),
         // and its sound is the same stream.
-        RoomEvent::TrackPublished { publication, .. } if publication.name() == LIGHT_TRACK => {
+        RoomEvent::TrackPublished { publication, .. } if publication.name() == STREAM_TRACK => {
             cues.stream_started()
         }
-        RoomEvent::TrackUnpublished { publication, .. } if publication.name() == LIGHT_TRACK => {
+        RoomEvent::TrackUnpublished { publication, .. } if publication.name() == STREAM_TRACK => {
             cues.stream_stopped(Instant::now());
             None
         }
@@ -678,11 +670,11 @@ fn follow_cues(room: &Room, event: &RoomEvent, cues: &mut RoomCues, host: &dyn R
                 .attributes()
                 .get(WATCHING)
                 .is_some_and(|whom| whom.as_str() == me.identity().as_str());
-            // We stream while our light layer is in the room (ADR-0081).
+            // We stream while our picture is in the room (ADR-0114).
             let live = me
                 .track_publications()
                 .values()
-                .any(|t| t.name() == LIGHT_TRACK);
+                .any(|t| t.name() == STREAM_TRACK);
             cues.watching(viewer.identity().to_string(), watches_us, live)
         }
         RoomEvent::ParticipantConnected(participant) => {
@@ -1559,7 +1551,7 @@ pub(crate) mod tests {
             }
         }));
         let track =
-            LocalVideoTrack::create_video_track(LIGHT_TRACK, RtcVideoSource::Native(source));
+            LocalVideoTrack::create_video_track(STREAM_TRACK, RtcVideoSource::Native(source));
         (track, frames)
     }
 

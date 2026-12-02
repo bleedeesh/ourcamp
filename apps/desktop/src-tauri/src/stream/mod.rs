@@ -1,14 +1,11 @@
 //! Screen streams (M6, ADR-0049). On Windows, capture (a window or a screen directly through
 //! Windows.Graphics.Capture, ADR-0060, 0097; the SDK where that fails), paced by the frames'
-//! own times (ADR-0097) → H.264 through Media Foundation → the SDK's pre-encoded path, straight to
-//! each viewer over a connection of its own; the voice room carries the setting up, the sound
-//! and the light layer for whoever no connection reaches (ADR-0081). Other systems come with
-//! step 6.
+//! own times (ADR-0097) → H.264 through Media Foundation → the SDK's pre-encoded path into the
+//! voice room, where the camp hands the pictures and the sound to every viewer, as the streamer
+//! chose them (ADR-0114). Other systems come with step 6.
 
 use serde::{Deserialize, Serialize};
 
-#[cfg(windows)]
-mod direct;
 #[cfg(windows)]
 mod h264;
 #[cfg(windows)]
@@ -19,6 +16,8 @@ mod pace;
 mod pipeline;
 #[cfg(windows)]
 mod preview;
+#[cfg(windows)]
+mod rate;
 
 #[cfg(windows)]
 mod sound;
@@ -34,9 +33,8 @@ pub use sound::available as sound_available;
 #[cfg(windows)]
 pub use view::Viewer;
 
-/// A member's attribute saying whose stream they watch (ADR-0053). The streamer connects to
-/// whoever names them; everyone reads it to count viewers, and the streamer hears who comes
-/// and goes (ADR-0099).
+/// A member's attribute saying whose stream they watch (ADR-0053): everyone reads it to count
+/// viewers, and the streamer hears who comes and goes (ADR-0099).
 pub const WATCHING: &str = "oc.watching";
 
 /// What can be streamed.
@@ -119,12 +117,11 @@ fn parse_mbit(text: &str) -> Option<u32> {
         .then(|| (mbit * 1_000_000.0).round() as u32)
 }
 
-/// The stream's two video tracks, by name (ADR-0065). The full one goes only on direct
-/// connections; the light one is also in the room, as a camera, and is the stream's sign there:
-/// the camp and everyone in the channel tell a stream by it (ADR-0081).
-#[cfg(windows)]
-pub(crate) const FULL_TRACK: &str = "screen";
-pub(crate) const LIGHT_TRACK: &str = "screen-light";
+/// The stream's picture in the room, by name: a camera track that carries the pictures as the
+/// streamer chose them, and the stream's sign by which the camp and everyone in the channel tell
+/// a stream (ADR-0114). The name stays from when it carried a lighter picture (ADR-0065): apps
+/// of every version look for it.
+pub(crate) const STREAM_TRACK: &str = "screen-light";
 #[cfg_attr(
     not(windows),
     allow(
@@ -133,59 +130,9 @@ pub(crate) const LIGHT_TRACK: &str = "screen-light";
     )
 )]
 pub(crate) const STREAM_SOURCE: livekit::track::TrackSource = livekit::track::TrackSource::Camera;
-/// What a viewer gets when their line cannot carry the stream (ADR-0065).
-#[cfg(windows)]
-pub(crate) const fn light_quality(quality: StreamQuality) -> StreamQuality {
-    StreamQuality {
-        height: if quality.height > 720 { 720 } else { 480 },
-        fps: 30,
-    }
-}
-
-/// The most bits per second of the light layer.
-#[cfg(windows)]
-pub(crate) const fn light_bitrate(quality: StreamQuality) -> u32 {
-    if quality.height > 720 {
-        3_000_000
-    } else {
-        1_500_000
-    }
-}
-
-/// `wss://host:port` of the camp (ADR-0019) → `stun:host:port`: the same port over UDP answers
-/// STUN for direct streams (ADR-0081).
-#[must_use]
-pub fn stun_url(voice_url: &str) -> Option<String> {
-    let authority = voice_url.strip_prefix("wss://")?.trim_end_matches('/');
-    (!authority.is_empty() && !authority.contains('/')).then(|| format!("stun:{authority}"))
-}
 
 #[cfg(test)]
 mod tests {
-    use super::stun_url;
-
-    #[test]
-    fn the_camps_port_answers_stun() {
-        assert_eq!(
-            stun_url("wss://192.168.1.10:7780").as_deref(),
-            Some("stun:192.168.1.10:7780")
-        );
-        assert_eq!(
-            stun_url("wss://camp.example.org:7780/").as_deref(),
-            Some("stun:camp.example.org:7780")
-        );
-        assert_eq!(
-            stun_url("wss://[::1]:7780").as_deref(),
-            Some("stun:[::1]:7780")
-        );
-        assert_eq!(
-            stun_url("ws://127.0.0.1:7880"),
-            None,
-            "LiveKit itself, in tests"
-        );
-        assert_eq!(stun_url("wss://h:1/rtc"), None);
-    }
-
     #[cfg(windows)]
     #[test]
     fn a_ceiling_to_try_is_read_in_megabits() {
@@ -274,8 +221,6 @@ pub struct ViewStatus {
     pub watchers: Vec<String>,
     /// The stream comes with sound.
     pub sound: bool,
-    /// No direct connection to the streamer this time; another is being tried (ADR-0110).
-    pub unreachable: bool,
 }
 
 /// Until step 6 of M6: everything but Windows says so and streams nothing.
@@ -318,7 +263,6 @@ mod other {
     impl ScreenStream {
         pub fn start(
             _room: Arc<Room>,
-            _stun: Option<String>,
             _kind: SourceKind,
             _id: u64,
             _quality: StreamQuality,
@@ -357,7 +301,6 @@ mod other {
     impl Viewer {
         pub fn start(
             _room: Arc<Room>,
-            _stun: Option<String>,
             _user_id: String,
             _name: String,
             _window: WebviewWindow,

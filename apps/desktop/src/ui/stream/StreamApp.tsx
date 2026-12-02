@@ -33,12 +33,12 @@ const STREAM_INPUT_EVENT = "stream://input";
 /** Must match `READY_EVENT` there. */
 const STREAM_READY_EVENT = "stream://ready";
 
-const NOTHING_YET: ViewStatus = { live: false, height: 0, fps: 0, watchers: [], sound: false, unreachable: false };
+const NOTHING_YET: ViewStatus = { live: false, height: 0, fps: 0, watchers: [], sound: false };
 /** The demo in a browser has no stream: for the layout only. */
 const DEMO_VIEW: StreamView = {
   userId: "lena",
   name: "Лена",
-  status: { live: true, height: 1080, fps: 60, watchers: ["dima", "artem", "max", "olya", "kirill", "sveta", "gena"], sound: true, unreachable: false },
+  status: { live: true, height: 1080, fps: 60, watchers: ["dima", "artem", "max", "olya", "kirill", "sveta", "gena"], sound: true },
 };
 
 const api: CampApi = isTauri() ? new TauriCampApi() : new DemoCampApi();

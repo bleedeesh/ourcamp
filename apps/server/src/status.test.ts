@@ -93,7 +93,7 @@ test("the load line says what is known and nothing else", () => {
 test("the demo counts the stream limit as the camp does (oc_proto::stream_limit)", () => {
   assert.deepEqual(
     UPLOAD_CHOICES.map((mbps) => demoStreamLimit(mbps)),
-    [1, 1, 4, 9, 10, 10, 10],
+    [1, 1, 1, 3, 7, 10, 10],
   );
   assert.equal(demoStreamLimit(null), 2);
 });
@@ -105,8 +105,8 @@ test("the upload list starts with not given, and the text says what it allows", 
   ]);
   assert.match(streamLimitText(UNSET), /^Сейчас до 2 стримов сразу\. Укажите скорость/);
   assert.match(
-    streamLimitText({ ...UNSET, uploadMbps: 100, streamLimit: 9 }),
-    /^100 Мбит\/с: до 9 стримов сразу, голосу оставлено 8 Мбит\/с\./,
+    streamLimitText({ ...UNSET, uploadMbps: 100, streamLimit: 3 }),
+    /^100 Мбит\/с: до 3 стримов сразу, голосу оставлено 8 Мбит\/с\./,
   );
   assert.match(streamLimitText({ ...UNSET, uploadMbps: 20, streamLimit: 1 }), /до 1 стрима сразу/);
 });

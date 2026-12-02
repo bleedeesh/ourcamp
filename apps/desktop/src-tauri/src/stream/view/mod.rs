@@ -1,10 +1,9 @@
-//! Watching someone's stream (ADR-0053): while a [`Viewer`] lives, the streamer connects to
-//! us directly and the frames go straight to the picture in the viewer's window. Only a few
+//! Watching someone's stream (ADR-0053): while a [`Viewer`] lives, we take the stream's track
+//! in the room, and the frames go straight to the picture in the viewer's window. Only a few
 //! numbers reach the page.
 //!
-//! The picture is the streamer's choice and comes only directly: when no connection gets
-//! through, the streamer tries again (ADR-0109, 0110). Your own stream comes from your own
-//! pipeline, with no connection at all (ADR-0112).
+//! The picture comes through the camp, as the streamer chose it (ADR-0114). Your own stream
+//! comes from your own pipeline, with no track at all (ADR-0112).
 
 mod arrivals;
 mod awake;
@@ -20,8 +19,7 @@ use std::time::{Duration, Instant};
 use futures_util::StreamExt;
 use livekit::prelude::*;
 use livekit::webrtc::audio_stream::native::{NativeAudioStream, NativeAudioStreamOptions};
-use livekit::webrtc::peer_connection::TrackEvent;
-use livekit::webrtc::prelude::{I420Buffer, MediaStreamTrack};
+use livekit::webrtc::prelude::I420Buffer;
 use livekit::webrtc::video_frame::VideoBuffer;
 use livekit::webrtc::video_stream::native::NativeVideoStream;
 use raw_window_handle::{
@@ -30,12 +28,8 @@ use raw_window_handle::{
 use tauri::{Emitter, WebviewWindow};
 use tokio::sync::{mpsc, Notify};
 
-use super::direct::peer::{candidate_signal, received, send, PeerEvent};
-use super::direct::receive::{answer, Incoming, PeerEvents};
-use super::direct::signal::Signal;
-use super::direct::WATCHING;
 use super::preview::{Next, Preview};
-use super::{ViewStatus, LIGHT_TRACK, STREAM_SOURCE};
+use super::{ViewStatus, STREAM_SOURCE, STREAM_TRACK, WATCHING};
 use crate::audio::engine::StreamOutlet;
 use crate::voice::room::{play, AbortOnDrop, REMOTE_QUEUE_FRAMES};
 use arrivals::Arrivals;
@@ -95,7 +89,6 @@ impl Viewer {
     /// If the picture has nowhere to go; as text for the UI.
     pub async fn start(
         room: Arc<Room>,
-        stun: Option<String>,
         user_id: String,
         name: String,
         window: WebviewWindow,
@@ -119,7 +112,6 @@ impl Viewer {
         let status = Arc::new(Mutex::new(ViewStatus::default()));
         let (stop, stopped) = tokio::sync::oneshot::channel();
         let mixer_replaced = Arc::new(Notify::new());
-        let (peer_events, peer_received) = mpsc::unbounded_channel();
         let (previews, own_previews) = mpsc::unbounded_channel();
         let is_own = own.is_some();
         if let Some(preview) = own {
@@ -138,13 +130,9 @@ impl Viewer {
                 arrivals: Arrivals::new(Instant::now()),
                 outlet,
                 sound: None,
-                stun,
-                direct: None,
-                peer_events,
                 own: is_own,
                 preview: None,
             },
-            peer_received,
             own_previews,
             stopped,
             Arc::clone(&mixer_replaced),
@@ -443,7 +431,7 @@ fn render_thread(
 }
 
 struct Follow {
-    /// Your own stream: no connection, no sound, nobody told you watch.
+    /// Your own stream: no track, no sound, nobody told you watch.
     own: bool,
     /// Your own stream's pictures, while it goes.
     preview: Option<Arc<Preview>>,
@@ -453,7 +441,7 @@ struct Follow {
     shared: Arc<Shared>,
     status: Arc<Mutex<ViewStatus>>,
     window: WebviewWindow,
-    /// The pictures coming on the direct connection.
+    /// The pictures coming on the stream's track.
     frames: Option<NativeVideoStream>,
     /// The child window is showing.
     shown: bool,
@@ -462,11 +450,6 @@ struct Follow {
     outlet: StreamOutlet,
     /// The sound playing, for as long as it stays in here.
     sound: Option<AbortOnDrop>,
-    /// The camp's STUN (ADR-0081).
-    stun: Option<String>,
-    /// The streamer's connection to us.
-    direct: Option<Incoming>,
-    peer_events: PeerEvents,
 }
 
 impl Follow {
@@ -484,6 +467,22 @@ impl Follow {
 
     fn sound_publication(&self) -> Option<RemoteTrackPublication> {
         self.publication(|p| p.source() == TrackSource::ScreenshareAudio)
+    }
+
+    fn picture_publication(&self) -> Option<RemoteTrackPublication> {
+        self.publication(is_stream)
+    }
+
+    fn is_picture(
+        &self,
+        participant: &RemoteParticipant,
+        publication: &RemoteTrackPublication,
+    ) -> bool {
+        self.is_streamers(participant) && is_stream(publication)
+    }
+
+    fn show_track(&mut self, track: &RemoteVideoTrack) {
+        self.frames = Some(NativeVideoStream::new(track.rtc_track()));
     }
 
     fn is_streamers(&self, participant: &RemoteParticipant) -> bool {
@@ -558,14 +557,12 @@ impl Follow {
     fn ended(&mut self) {
         self.arrivals.pause();
         self.frames = None;
-        self.direct = None;
         self.shown = false;
         self.surface.show(false);
         self.report(|s| {
             s.live = false;
             s.height = 0;
             s.fps = 0;
-            s.unreachable = false;
         });
     }
 
@@ -584,85 +581,21 @@ impl Follow {
         });
     }
 
-    /// What the streamer says (ADR-0081).
-    async fn signal(&mut self, signal: Signal) {
-        let current = self.direct.as_ref().map(|d| d.session);
-        match signal {
-            Signal::Offer { session, sdp } => {
-                // A new connection: whatever came before is over.
-                self.direct = None;
-                self.frames = None;
-                match answer(
-                    &self.room,
-                    &self.identity,
-                    session,
-                    &sdp,
-                    self.stun.as_deref(),
-                    &self.peer_events,
-                )
-                .await
-                {
-                    Ok(incoming) => {
-                        self.direct = Some(incoming);
-                    }
-                    Err(e) => eprintln!("[oc-direct] offer: {e}"),
-                }
-            }
-            Signal::Ice {
-                session,
-                mid,
-                line,
-                candidate,
-            } if current == Some(session) => {
-                if let Some(direct) = &self.direct {
-                    direct.peer.add_candidate(&mid, line, &candidate).await;
-                }
-            }
-            // No way through this time; the streamer tries again with a new offer.
-            Signal::Relay { session } if current == Some(session) => {
-                self.ended();
-                self.report(|s| s.unreachable = true);
-            }
-            Signal::Bye { session } if current == Some(session) => self.ended(),
-            _ => {}
-        }
-    }
-
-    /// What our end of the streamer's connection says.
-    async fn peer_event(&mut self, session: u64, event: PeerEvent) {
-        if self.direct.as_ref().map(|d| d.session) != Some(session) {
-            return;
-        }
-        match event {
-            PeerEvent::Track(TrackEvent {
-                track: MediaStreamTrack::Video(track),
-                ..
-            }) => self.frames = Some(NativeVideoStream::new(track)),
-            PeerEvent::Candidate(candidate) => {
-                send(
-                    &self.room,
-                    &self.identity,
-                    &candidate_signal(session, &candidate),
-                )
-                .await;
-            }
-            // The streamer sees a failure too, and says what to do instead.
-            PeerEvent::Track(_) | PeerEvent::State(_) => {}
-        }
-    }
-
-    async fn event(&mut self, event: RoomEvent) {
-        if let Some((from, signal)) = received(&event) {
-            if from == self.identity {
-                self.signal(signal).await;
-            }
-            return;
-        }
+    fn event(&mut self, event: RoomEvent) {
         match event {
             RoomEvent::TrackPublished {
                 publication,
                 participant,
-            } if self.is_sound(&participant, &publication) => publication.set_subscribed(true),
+            } if self.is_sound(&participant, &publication)
+                || self.is_picture(&participant, &publication) =>
+            {
+                publication.set_subscribed(true);
+            }
+            RoomEvent::TrackSubscribed {
+                track: RemoteTrack::Video(track),
+                publication,
+                participant,
+            } if self.is_picture(&participant, &publication) => self.show_track(&track),
             RoomEvent::TrackSubscribed {
                 track: RemoteTrack::Audio(track),
                 publication,
@@ -680,7 +613,7 @@ impl Follow {
             RoomEvent::TrackUnpublished {
                 publication,
                 participant,
-            } if self.is_streamers(&participant) && is_light(&publication) => self.ended(),
+            } if self.is_picture(&participant, &publication) => self.ended(),
             RoomEvent::ParticipantDisconnected(participant) => {
                 if self.is_streamers(&participant) {
                     self.ended();
@@ -713,14 +646,13 @@ async fn next_frame(
     }
 }
 
-/// Whether this publication is a stream's light layer: only its sign in the room (ADR-0081,
-/// 0110).
-fn is_light(publication: &RemoteTrackPublication) -> bool {
-    publication.source() == STREAM_SOURCE && publication.name() == LIGHT_TRACK
+/// Whether this publication is a stream's picture (ADR-0114).
+fn is_stream(publication: &RemoteTrackPublication) -> bool {
+    publication.source() == STREAM_SOURCE && publication.name() == STREAM_TRACK
 }
 
-/// Says in the room whose stream we watch, an empty value when we stop. For the streamer it
-/// is the wish to be connected (ADR-0081).
+/// Says in the room whose stream we watch, an empty value when we stop: everyone counts the
+/// viewers by it (ADR-0053, 0100).
 async fn say_watching(room: &Room, whose: String) {
     let attributes = HashMap::from([(WATCHING.to_owned(), whose)]);
     if let Err(e) = room.local_participant().set_attributes(attributes).await {
@@ -728,10 +660,9 @@ async fn say_watching(room: &Room, whose: String) {
     }
 }
 
-/// Keeps the connection and carries pictures for as long as the viewer lives.
+/// Takes the stream's tracks and carries pictures for as long as the viewer lives.
 async fn follow(
     mut this: Follow,
-    mut peer_events: mpsc::UnboundedReceiver<(u64, PeerEvent)>,
     mut previews: mpsc::UnboundedReceiver<Arc<Preview>>,
     mut stopped: tokio::sync::oneshot::Receiver<()>,
     mixer_replaced: Arc<Notify>,
@@ -745,7 +676,12 @@ async fn follow(
                 this.play_sound(&track);
             }
         }
-        // The streamer connects to whoever says this.
+        if let Some(publication) = this.picture_publication() {
+            publication.set_subscribed(true);
+            if let Some(RemoteTrack::Video(track)) = publication.track() {
+                this.show_track(&track);
+            }
+        }
         say_watching(&this.room, this.identity.to_string()).await;
     }
     this.recount();
@@ -792,22 +728,24 @@ async fn follow(
                 }
                 preview.want(true);
             }
-            Some((session, event)) = peer_events.recv() => this.peer_event(session, event).await,
             event = events.recv() => match event {
-                Some(event) => this.event(event).await,
+                Some(event) => this.event(event),
                 None => break,
             },
         }
     }
 
-    this.direct = None;
+    this.frames = None;
     if let Some(preview) = this.preview.take() {
         preview.want(false);
     }
     if this.own {
         return;
     }
-    if let Some(publication) = this.sound_publication() {
+    for publication in [this.sound_publication(), this.picture_publication()]
+        .into_iter()
+        .flatten()
+    {
         publication.set_subscribed(false);
     }
     this.sound_ended();
