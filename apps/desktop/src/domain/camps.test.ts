@@ -20,7 +20,7 @@ const LINK = `ourcamp://192.0.2.15/join/7k2q9m4x8v1c3b5n?fp=${FP}`;
 const CLAIM = `ourcamp://192.0.2.15/claim/bcmqj75a9v64svgfthvb6fq4mw?fp=${FP}`;
 const OPEN = `ourcamp://ourcamp.kz?fp=${FP}`;
 
-const opened = (id: string, name: string, offline = false): OpenCamp => ({
+const opened = (id: string, name: string): OpenCamp => ({
   id,
   name,
   channels: [
@@ -29,7 +29,6 @@ const opened = (id: string, name: string, offline = false): OpenCamp => ({
     { id: "c2", name: "Штаб", kind: "voice", afk: false, closed: true },
   ],
   self: { userId: "me", name: "Дима", role: id === "own" ? "admin" : "member" },
-  offline,
   read: {},
 });
 
@@ -73,10 +72,14 @@ class FakeCampApi implements CampApi {
   }
   /** What `leave` answers: the camp heard it (`true`) or was unreachable. */
   leaveTold = true;
+  /** Set: the camp's answer waits until this is called. */
+  leaveAnswer: ((told: boolean) => void) | null = null;
+  holdLeave = false;
   leave(id: string): Promise<boolean> {
     this.calls.push(`leave:${id}`);
     const camps = this.list_.camps.filter((c) => c.id !== id);
     this.list_ = { ...this.list_, camps, current: this.list_.current === id ? null : this.list_.current };
+    if (this.holdLeave) return new Promise((resolve) => (this.leaveAnswer = resolve));
     return Promise.resolve(this.leaveTold);
   }
   failMove: string | null = null;
@@ -408,15 +411,15 @@ test("switching camps leaves the current campfire first", async () => {
   assert.equal(api.calls.filter((c) => c === "open:own").length, 1, "re-picking the current camp is a no-op");
 });
 
-test("an unreachable camp still opens, with a warning", async () => {
+test("a camp opens as last seen; that it is unreachable comes live (ADR-0106)", async () => {
   const { api, camps } = setup();
   api.list_ = { displayName: "Дима", camps: [{ id: "vk", name: "Вечерний кооп", role: "member" }], current: "vk" };
-  api.open = (id) => Promise.resolve(opened(id, "Вечерний кооп", true));
   await camps.start();
-  const s = camps.store.get();
-  assert.equal(s.view, "camp");
-  assert.equal(s.offline, true);
-  assert.match(s.error ?? "", /недоступен/);
+  assert.equal(camps.store.get().view, "camp");
+  assert.equal(camps.store.get().offline, false);
+  api.emitLive({ campId: "vk", online: false, state: null });
+  assert.equal(camps.store.get().offline, true);
+  assert.equal(camps.store.get().view, "camp", "the last known channels stay");
 });
 
 test("copy invite puts the camp's link on the clipboard and says so", async () => {
@@ -537,6 +540,28 @@ test("leaving the last camp shows the first-run screen; an unreachable camp is s
   assert.equal(state.view, "empty");
   assert.equal(state.currentId, null);
   assert.match(state.notice ?? "", /убран из списка.*числитесь участником/);
+});
+
+test("the next camp opens without waiting for the left one to answer (ADR-0106)", async () => {
+  const { api, camps } = setup();
+  api.list_ = {
+    displayName: "Дима",
+    camps: [
+      { id: "vk", name: "Вечерний кооп", role: "member" },
+      { id: "own", name: "Свой", role: "admin" },
+    ],
+    current: "vk",
+  };
+  await camps.start();
+  api.holdLeave = true;
+  const leaving = camps.leave();
+  await settle();
+  assert.equal(camps.store.get().currentId, "own", "open before the answer");
+  assert.deepEqual(camps.store.get().camps.map((c) => c.id), ["own"]);
+  assert.equal(camps.store.get().notice, null, "nothing to say yet");
+  api.leaveAnswer?.(false);
+  await leaving;
+  assert.match(camps.store.get().notice ?? "", /недоступен/);
 });
 
 /** Lets a chain of awaits inside the controller run out. */
