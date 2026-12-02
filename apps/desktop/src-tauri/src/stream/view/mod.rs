@@ -5,6 +5,7 @@
 //! Which layer comes is the streamer's choice; when no connection gets through, the light
 //! layer comes through the room (ADR-0081).
 
+mod arrivals;
 mod render;
 mod surface;
 
@@ -12,7 +13,7 @@ use std::collections::HashMap;
 use std::num::NonZeroIsize;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use livekit::prelude::*;
@@ -34,6 +35,7 @@ use super::direct::WATCHING;
 use super::{ViewStatus, ASK_LIGHT, LIGHT_TRACK, STREAM_SOURCE};
 use crate::audio::engine::StreamOutlet;
 use crate::voice::room::{play, AbortOnDrop, REMOTE_QUEUE_FRAMES};
+use arrivals::Arrivals;
 use render::Painter;
 use surface::{Input, VideoSurface};
 /// The numbers of the panel for the viewer's page. Must match `STREAM_VIEW_EVENT` in
@@ -121,7 +123,7 @@ impl Viewer {
                 window: window.clone(),
                 frames: None,
                 shown: false,
-                count: 0,
+                arrivals: Arrivals::new(Instant::now()),
                 outlet,
                 sound: None,
                 stun,
@@ -395,8 +397,8 @@ struct Follow {
     frames: Option<NativeVideoStream>,
     /// The child window is showing.
     shown: bool,
-    /// Pictures since the last tick.
-    count: u32,
+    /// The pictures that came, for the panel and the log.
+    arrivals: Arrivals,
     outlet: StreamOutlet,
     /// The sound playing, for as long as it stays in here.
     sound: Option<AbortOnDrop>,
@@ -528,6 +530,7 @@ impl Follow {
 
     /// The stream is gone, for now: its window waits in case it comes back.
     fn ended(&mut self) {
+        self.arrivals.pause();
         self.frames = None;
         self.direct = None;
         self.leave_relay();
@@ -544,7 +547,7 @@ impl Follow {
     /// A picture came: on screen.
     fn picture(&mut self, picture: I420Buffer) {
         let height = picture.height();
-        self.count += 1;
+        self.arrivals.picture(Instant::now());
         self.shared.with(|m| m.picture = Some(picture));
         if !self.shown {
             self.surface.show(true);
@@ -747,6 +750,8 @@ async fn follow(
     this.recount();
 
     let mut second = tokio::time::interval(Duration::from_secs(1));
+    // A late tick is not made up for with quick ones: the rate is counted by the time anyway.
+    second.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
             _ = &mut stopped => break,
@@ -760,8 +765,12 @@ async fn follow(
                 }
             }
             _ = second.tick() => {
-                let fps = std::mem::take(&mut this.count);
+                let now = Instant::now();
+                let fps = this.arrivals.fps(now);
                 this.report(|s| s.fps = fps);
+                if let Some(line) = this.arrivals.report(now) {
+                    eprintln!("{line}");
+                }
             }
             frame = next_frame(&mut this.frames) => match frame {
                 Some(frame) => this.picture(frame.buffer.to_i420()),
