@@ -131,8 +131,8 @@ mod tests {
     fn more_upload_more_places() {
         let places = StreamPlaces::default();
         let now = Instant::now();
-        let wide = state(Some(100), &["a", "b", "c", "d", "e", "f", "g", "h"]);
-        assert_eq!(places.take("i", &wide, now), Ok(()), "the ninth of 9");
-        assert_eq!(places.take("j", &wide, now), Err(9));
+        let wide = state(Some(200), &["a", "b", "c", "d", "e", "f"]);
+        assert_eq!(places.take("g", &wide, now), Ok(()), "the seventh of 7");
+        assert_eq!(places.take("h", &wide, now), Err(7));
     }
 }
