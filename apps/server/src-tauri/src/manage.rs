@@ -112,6 +112,20 @@ pub async fn server_rename_channel(
         .map_err(|e| describe(&e))
 }
 
+/// Closes a campfire or opens it (ADR-0098).
+#[tauri::command]
+pub async fn server_set_channel_closed(
+    host: State<'_, Arc<Host>>,
+    id: String,
+    closed: bool,
+) -> Result<(), String> {
+    manager(&host)
+        .await?
+        .set_channel_closed(&id, closed)
+        .await
+        .map_err(|e| describe(&e))
+}
+
 #[tauri::command]
 pub async fn server_delete_channel(host: State<'_, Arc<Host>>, id: String) -> Result<(), String> {
     manager(&host)

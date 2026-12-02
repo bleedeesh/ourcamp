@@ -404,6 +404,44 @@ pub async fn camp_move_member(
     camps(&state)?.move_member(&id, &user_id, &channel_id).await
 }
 
+/// Adds a campfire or a chat to the open camp (ADR-0098).
+#[tauri::command]
+pub async fn camp_create_channel(
+    state: State<'_, CampsState>,
+    id: String,
+    name: String,
+    kind: oc_proto::ChannelKind,
+    closed: bool,
+) -> Result<(), String> {
+    camps(&state)?
+        .create_channel(&id, &name, kind, closed)
+        .await
+}
+
+/// Renames a channel of the open camp, closes or opens a campfire (ADR-0098).
+#[tauri::command]
+pub async fn camp_change_channel(
+    state: State<'_, CampsState>,
+    id: String,
+    channel_id: String,
+    name: Option<String>,
+    closed: Option<bool>,
+) -> Result<(), String> {
+    camps(&state)?
+        .change_channel(&id, &channel_id, oc_proto::ChannelChange { name, closed })
+        .await
+}
+
+/// Removes a channel of the open camp; admins only (ADR-0098).
+#[tauri::command]
+pub async fn camp_delete_channel(
+    state: State<'_, CampsState>,
+    id: String,
+    channel_id: String,
+) -> Result<(), String> {
+    camps(&state)?.delete_channel(&id, &channel_id).await
+}
+
 /// Kicks someone of a lower rank out of the open camp (ADR-0033).
 #[tauri::command]
 pub async fn camp_kick(

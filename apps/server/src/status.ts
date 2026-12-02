@@ -11,6 +11,8 @@ export interface Channel {
   name: string;
   kind: "voice" | "text";
   afk: boolean;
+  /** A closed campfire (ADR-0098). */
+  closed: boolean;
 }
 
 export type Phase = { kind: "starting" } | { kind: "running" } | { kind: "failed"; message: string };

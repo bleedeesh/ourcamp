@@ -20,6 +20,29 @@ export function governs(actor: Role, target: Role): boolean {
   return RANK[actor] >= RANK.moderator && RANK[target] < RANK[actor];
 }
 
+/** Whether `role` may add channels, rename them, close and open them (ADR-0098), as `Role::edits_channels`. */
+export function editsChannels(role: Role): boolean {
+  return RANK[role] >= RANK.moderator;
+}
+
+/** Whether `role` may remove channels (ADR-0098): admins only, as `Role::removes_channels`. */
+export function removesChannels(role: Role): boolean {
+  return role === "admin";
+}
+
+/** Your role in the open camp; `member` until the camp says otherwise. */
+export function selfRole(camp: Camp, selfId: UserId): Role {
+  return camp.members[selfId]?.role ?? "member";
+}
+
+/**
+ * Whether you may come into `channel` by yourself (ADR-0098): any open one; a closed one
+ * as a moderator or admin. Anyone else gets in when one of them moves them there.
+ */
+export function mayEnter(camp: Camp, selfId: UserId, channel: Channel): boolean {
+  return !channel.closed || editsChannels(selfRole(camp, selfId));
+}
+
 /** Whether you can kick or silence `userId` (never yourself). */
 export function canGovern(camp: Camp, selfId: UserId, userId: UserId): boolean {
   const self = camp.members[selfId];
@@ -51,7 +74,7 @@ export function campfiresOf(channels: readonly ChannelInfo[], current: readonly 
   const seated = new Map(current.map((c) => [c.id, c.memberIds]));
   return channels
     .filter((c) => c.kind === "voice")
-    .map((c) => ({ id: c.id, name: c.name, afk: c.afk, memberIds: seated.get(c.id) ?? [] }));
+    .map((c) => ({ id: c.id, name: c.name, afk: c.afk, closed: c.closed === true, memberIds: seated.get(c.id) ?? [] }));
 }
 
 /** Avatar backgrounds for people the camp has no profile for (until accounts, M4). */

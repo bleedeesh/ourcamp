@@ -2,7 +2,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { CampState } from "../engine/camp-api.ts";
 import type { Camp } from "./types.ts";
-import { applyCampState, applyRoster, avatarColor, canGovern, canMove, governs, moves } from "./roster.ts";
+import {
+  applyCampState,
+  applyRoster,
+  avatarColor,
+  canGovern,
+  canMove,
+  editsChannels,
+  governs,
+  mayEnter,
+  moves,
+  removesChannels,
+} from "./roster.ts";
 
 const member = (id: string, extra = {}) => ({
   id,
@@ -23,8 +34,8 @@ const camp: Camp = {
   short: "ВК",
   color: "#8E44AD",
   channels: [
-    { id: "lobby", name: "Лобби", afk: false, memberIds: ["artem", "lena"] },
-    { id: "katka", name: "Катка", afk: false, memberIds: ["olya"] },
+    { id: "lobby", name: "Лобби", afk: false, closed: false, memberIds: ["artem", "lena"] },
+    { id: "katka", name: "Катка", afk: false, closed: false, memberIds: ["olya"] },
   ],
   members: { me: member("me"), artem: member("artem", { role: "admin" as const }), lena: member("lena"), olya: member("olya") },
 };
@@ -195,4 +206,19 @@ test("renames and campfire changes arrive live; chats stay out of the tree", () 
     ],
     "the removed Lobby is gone, the chat is not a campfire, order follows the camp",
   );
+});
+
+test("moderators and admins change channels, only admins remove them, as in oc-proto (ADR-0098)", () => {
+  assert.equal(editsChannels("member"), false);
+  assert.equal(editsChannels("moderator"), true);
+  assert.equal(removesChannels("moderator"), false);
+  assert.equal(removesChannels("admin"), true);
+});
+
+test("a closed campfire: moderators and admins walk in, members wait to be moved (ADR-0098)", () => {
+  const closed = { id: "hq", name: "Штаб", afk: false, closed: true, memberIds: [] };
+  assert.equal(mayEnter(camp, "lena", closed), false);
+  assert.equal(mayEnter(camp, "artem", closed), true, "the admin");
+  assert.equal(mayEnter(camp, "lena", { ...closed, closed: false }), true);
+  assert.equal(mayEnter(camp, "ghost", closed), false, "someone the camp does not know is a member");
 });

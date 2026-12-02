@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  ChannelChange,
   CampApi,
   CampDirective,
   CampList,
@@ -56,6 +57,18 @@ export class TauriCampApi implements CampApi {
 
   moveMember(id: string, userId: string, channelId: string): Promise<void> {
     return invoke("camp_move_member", { id, userId, channelId });
+  }
+
+  createChannel(id: string, name: string, kind: "voice" | "text", closed: boolean): Promise<void> {
+    return invoke("camp_create_channel", { id, name, kind, closed });
+  }
+
+  changeChannel(id: string, channelId: string, change: ChannelChange): Promise<void> {
+    return invoke("camp_change_channel", { id, channelId, name: change.name ?? null, closed: change.closed ?? null });
+  }
+
+  deleteChannel(id: string, channelId: string): Promise<void> {
+    return invoke("camp_delete_channel", { id, channelId });
   }
 
   async profileAvatar(): Promise<Uint8Array | null> {

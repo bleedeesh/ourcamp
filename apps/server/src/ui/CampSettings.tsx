@@ -205,6 +205,20 @@ function ChannelRow({
           <button type="button" className="icon-button" aria-label={`Переименовать ${channel.name}`} onClick={() => setMode("rename")}>
             <Icon name="pencil" size={14} />
           </button>
+          {voice && !channel.afk && (
+            // Closed: members come in only when a moderator moves them (ADR-0098).
+            <button
+              type="button"
+              className="icon-button"
+              aria-pressed={channel.closed}
+              data-closed={channel.closed || undefined}
+              aria-label={channel.closed ? `Открыть ${channel.name}` : `Закрыть ${channel.name}`}
+              title={channel.closed ? "Закрытый: сами входят модераторы и админы. Открыть" : "Закрыть: сами смогут входить только модераторы и админы"}
+              onClick={() => void run(() => api.setChannelClosed(channel.id, !channel.closed))}
+            >
+              <Icon name="lock" size={14} />
+            </button>
+          )}
           {!channel.afk && (
             <button type="button" className="icon-button icon-button--danger" aria-label={`Удалить ${channel.name}`} onClick={() => setMode("delete")}>
               <Icon name="trash" size={14} />

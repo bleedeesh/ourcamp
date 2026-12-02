@@ -10,7 +10,7 @@ import type {
 } from "../engine/camp-api.ts";
 import { advance, unreadCount, type SeqByChat } from "./chat.ts";
 import { createStore, type Store } from "../lib/store.ts";
-import { avatarColor, campShort, campfiresOf } from "./roster.ts";
+import { avatarColor, campShort, campfiresOf, mayEnter } from "./roster.ts";
 import type { Camp } from "./types.ts";
 import type { VoiceController } from "./voice.ts";
 
@@ -375,13 +375,63 @@ export class CampsController {
    * else — the camp tells their app to (rights are checked there too).
    */
   async moveMember(userId: string, channelId: string): Promise<void> {
-    if (userId === this.#voice.store.get().selfId) return this.#voice.join(channelId);
+    if (userId === this.#voice.store.get().selfId) return this.enter(channelId);
     const { currentId } = this.store.get();
     if (currentId === null) return;
     try {
       await this.#api.moveMember(currentId, userId, channelId);
     } catch (err) {
       this.store.patch({ error: message(err) });
+    }
+  }
+
+  /**
+   * Joins a campfire by yourself. A closed one lets in only moderators and admins
+   * (ADR-0098): anyone else is told so here instead of by a failed join.
+   */
+  async enter(channelId: string): Promise<void> {
+    const { camp, selfId } = this.#voice.store.get();
+    const channel = camp.channels.find((c) => c.id === channelId);
+    if (channel !== undefined && !mayEnter(camp, selfId, channel)) {
+      this.store.patch({ notice: "Канал закрыт: войти можно, только если перенесёт модератор или админ" });
+      return;
+    }
+    return this.#voice.join(channelId);
+  }
+
+  /** Adds a campfire or a chat (ADR-0098); the camp's snapshot shows it. */
+  async createChannel(name: string, kind: "voice" | "text", closed: boolean): Promise<boolean> {
+    const done = await this.#onCamp((id) => this.#api.createChannel(id, name.trim(), kind, kind === "voice" && closed));
+    // Chats are not in the tree: say where it went.
+    if (done && kind === "text") this.store.patch({ notice: `Чат «${name.trim()}» создан — он в окне чата` });
+    return done;
+  }
+
+  /** Renames a channel (ADR-0098). */
+  async renameChannel(channelId: string, name: string): Promise<boolean> {
+    return this.#onCamp((id) => this.#api.changeChannel(id, channelId, { name: name.trim() }));
+  }
+
+  /** Closes a campfire or opens it (ADR-0098); whoever sits there stays. */
+  async setChannelClosed(channelId: string, closed: boolean): Promise<boolean> {
+    return this.#onCamp((id) => this.#api.changeChannel(id, channelId, { closed }));
+  }
+
+  /** Removes a channel; admins only (ADR-0098). */
+  async deleteChannel(channelId: string): Promise<boolean> {
+    return this.#onCamp((id) => this.#api.deleteChannel(id, channelId));
+  }
+
+  /** Runs a change on the open camp; `false` and the error shown when it failed. */
+  async #onCamp(change: (id: string) => Promise<void>): Promise<boolean> {
+    const { currentId } = this.store.get();
+    if (currentId === null) return false;
+    try {
+      await change(currentId);
+      return true;
+    } catch (err) {
+      this.store.patch({ error: message(err) });
+      return false;
     }
   }
 

@@ -26,6 +26,8 @@ export interface ServerApi {
   createChannel(name: string, kind: Channel["kind"]): Promise<void>;
   renameChannel(id: string, name: string): Promise<void>;
   deleteChannel(id: string): Promise<void>;
+  /** Closes a campfire or opens it (ADR-0098). */
+  setChannelClosed(id: string, closed: boolean): Promise<void>;
   /** Out of the camp, no ban: the friends link brings them back (ADR-0028). */
   kick(userId: string): Promise<void>;
   /** Someone in voice to another campfire. */
@@ -92,6 +94,10 @@ export class TauriServerApi implements ServerApi {
 
   deleteChannel(id: string): Promise<void> {
     return invoke("server_delete_channel", { id });
+  }
+
+  setChannelClosed(id: string, closed: boolean): Promise<void> {
+    return invoke("server_set_channel_closed", { id, closed });
   }
 
   kick(userId: string): Promise<void> {
@@ -212,9 +218,9 @@ export class DemoServerApi implements ServerApi {
     phase: { kind: "running" },
     campName: "Мой сервер",
     channels: [
-      { id: "c0", name: "Voice", kind: "voice", afk: false },
-      { id: "c1", name: "Chat", kind: "text", afk: false },
-      { id: "afk", name: "AFK", kind: "voice", afk: true },
+      { id: "c0", name: "Voice", kind: "voice", afk: false, closed: false },
+      { id: "c1", name: "Chat", kind: "text", afk: false, closed: false },
+      { id: "afk", name: "AFK", kind: "voice", afk: true, closed: false },
     ],
     address: "192.168.1.2:7780",
     fingerprint: "_Sr2o8XYvU2szmjofpL8y3VsZdOgO-e0cqwXOJZqBP8",
@@ -295,7 +301,7 @@ export class DemoServerApi implements ServerApi {
   createChannel(name: string, kind: Channel["kind"]): Promise<void> {
     const channels = [...this.#status.channels];
     const afk = channels.findIndex((c) => c.afk);
-    channels.splice(afk === -1 ? channels.length : afk, 0, { id: `demo${this.#nextId++}`, name: name.trim(), kind, afk: false });
+    channels.splice(afk === -1 ? channels.length : afk, 0, { id: `demo${this.#nextId++}`, name: name.trim(), kind, afk: false, closed: false });
     return this.#change({ ...this.#status, channels });
   }
 
@@ -309,6 +315,11 @@ export class DemoServerApi implements ServerApi {
       return Promise.reject(new Error("Канал AFK удалить нельзя — его можно только переименовать"));
     }
     return this.#change({ ...this.#status, channels: this.#status.channels.filter((c) => c.id !== id) });
+  }
+
+  setChannelClosed(id: string, closed: boolean): Promise<void> {
+    const channels = this.#status.channels.map((c) => (c.id === id ? { ...c, closed } : c));
+    return this.#change({ ...this.#status, channels });
   }
 
   kick(userId: string): Promise<void> {

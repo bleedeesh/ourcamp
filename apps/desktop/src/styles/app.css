@@ -1107,3 +1107,108 @@
   color: var(--accent-text);
   flex-shrink: 0;
 }
+
+/* ---------- Channels from the client (ADR-0098) ---------- */
+
+.channel__lock {
+  flex-shrink: 0;
+  color: var(--text-faint);
+}
+
+.channel__row[aria-disabled="true"] {
+  cursor: default;
+}
+
+.channel-new {
+  color: var(--text-faint);
+  font-weight: 500;
+}
+
+.channel-new:hover {
+  color: var(--text-2);
+}
+
+.channel-menu__icon {
+  color: var(--text-muted);
+}
+
+.channel-menu__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channel-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.channel-form--new {
+  margin-top: 4px;
+  padding: 10px;
+  border-radius: var(--radius-l);
+  background: var(--bg-2);
+}
+
+.channel-form .field {
+  height: 38px;
+}
+
+.channel-form__kinds {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--radius-m);
+  background: var(--bg-0);
+}
+
+.channel-form__kind {
+  flex: 1;
+  height: 30px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.channel-form__kind[aria-checked="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.channel-form__closed {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.channel-form__closed input {
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+
+.channel-form__closed small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.menu-confirm__button--accent {
+  background: var(--accent);
+  color: #fff;
+}
+
+.menu-confirm__button:disabled {
+  opacity: 0.5;
+}

@@ -18,8 +18,8 @@ use std::time::Duration;
 use oc_camp_client::{CampClient, CertificateProblem, ClientError, DeviceKey, Session, Trust};
 use oc_invite::{Fingerprint, Host, InviteError, Link, Token};
 use oc_proto::{
-    avatar_hash, AvatarFormat, CampEvent, CampState, Channel, ErrorCode, InviteKindDto, Role,
-    MAX_AVATAR_BYTES, MAX_NAME_CHARS,
+    avatar_hash, AvatarFormat, CampEvent, CampState, Channel, ChannelChange, ChannelKind,
+    ErrorCode, InviteKindDto, NewChannel, Role, MAX_AVATAR_BYTES, MAX_NAME_CHARS,
 };
 use serde::{Deserialize, Serialize};
 
@@ -706,6 +706,81 @@ impl Camps {
         })
     }
 
+    /// Adds a campfire or a chat to the camp; a campfire may be closed from the start
+    /// (ADR-0098). Needs a moderator's or admin's rights; the camp's snapshot shows it.
+    ///
+    /// # Errors
+    /// No rights, a bad name, unreachable camp.
+    pub async fn create_channel(
+        &self,
+        id: &str,
+        name: &str,
+        kind: ChannelKind,
+        closed: bool,
+    ) -> Result<(), CampError> {
+        let camp = self.camp(id)?;
+        let client = camp.client()?;
+        let channel = NewChannel {
+            name: name.to_owned(),
+            kind,
+            closed,
+        };
+        match client.create_channel(&camp.session(), &channel).await {
+            Err(ClientError::Api(ErrorCode::Unauthorized)) => {
+                let session = self.relogin(&camp, &client).await?;
+                client.create_channel(&session, &channel).await
+            }
+            other => other,
+        }
+        .map(drop)
+        .map_err(channel_error)
+    }
+
+    /// Renames a channel, closes or opens a campfire (ADR-0098).
+    ///
+    /// # Errors
+    /// No rights, a bad name, the channel is gone, unreachable camp.
+    pub async fn change_channel(
+        &self,
+        id: &str,
+        channel_id: &str,
+        change: ChannelChange,
+    ) -> Result<(), CampError> {
+        let camp = self.camp(id)?;
+        let client = camp.client()?;
+        match client
+            .change_channel(&camp.session(), channel_id, &change)
+            .await
+        {
+            Err(ClientError::Api(ErrorCode::Unauthorized)) => {
+                let session = self.relogin(&camp, &client).await?;
+                client.change_channel(&session, channel_id, &change).await
+            }
+            other => other,
+        }
+        .map_err(channel_error)
+    }
+
+    /// Removes a channel; an admin's right (ADR-0098).
+    ///
+    /// # Errors
+    /// No rights, the channel is gone, unreachable camp.
+    pub async fn delete_channel(&self, id: &str, channel_id: &str) -> Result<(), CampError> {
+        let camp = self.camp(id)?;
+        let client = camp.client()?;
+        match client.delete_channel(&camp.session(), channel_id).await {
+            Err(ClientError::Api(ErrorCode::Unauthorized)) => {
+                let session = self.relogin(&camp, &client).await?;
+                client.delete_channel(&session, channel_id).await
+            }
+            other => other,
+        }
+        .map_err(|e| match e {
+            ClientError::Api(ErrorCode::Forbidden) => "Удалять каналы может только админ".into(),
+            other => channel_error(other),
+        })
+    }
+
     /// Kicks someone of a lower rank out of the camp; no ban (ADR-0033).
     ///
     /// # Errors
@@ -1097,6 +1172,18 @@ fn no_stream_place(limit: Option<u32>) -> CampError {
     }
 }
 
+/// What went wrong with a change of a channel (ADR-0098).
+fn channel_error(e: ClientError) -> CampError {
+    match e {
+        ClientError::Api(ErrorCode::NotFound) => "Этого канала уже нет".into(),
+        ClientError::Api(ErrorCode::BadRequest) => "Имя канала — от 1 до 32 символов".into(),
+        ClientError::Api(ErrorCode::Forbidden) => {
+            "Каналы меняют только модераторы и админы, а AFK-канал не закрывается".into()
+        }
+        other => describe(other),
+    }
+}
+
 fn describe(e: ClientError) -> CampError {
     if let Some(problem) = e.certificate_problem() {
         return certificate_problem(problem);
@@ -1117,6 +1204,9 @@ fn describe(e: ClientError) -> CampError {
             ErrorCode::TooFast => "Слишком быстро — подождите пару секунд",
             ErrorCode::TooManyStreams => {
                 "На сервере уже столько стримов, сколько разрешил его хозяин"
+            }
+            ErrorCode::ChannelClosed => {
+                "Канал закрыт: войти можно, только если перенесёт модератор или админ"
             }
             ErrorCode::BadRequest => "Сервер не принял данные — проверьте имя (до 32 символов)",
             ErrorCode::Internal => "Ошибка на сервере",

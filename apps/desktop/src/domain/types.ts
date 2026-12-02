@@ -29,6 +29,8 @@ export interface Channel {
   readonly name: string;
   /** The system AFK campfire: mic and sound go off inside (ADR-0025). */
   readonly afk: boolean;
+  /** Closed: moderators and admins come in by themselves, others when moved in (ADR-0098). */
+  readonly closed: boolean;
   /** Members currently connected, excluding the local user (added by the UI). */
   readonly memberIds: readonly UserId[];
 }
