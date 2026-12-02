@@ -417,7 +417,6 @@ impl Ready {
         };
         Layers {
             full: track(FULL_TRACK, &self.source),
-            light: track(LIGHT_TRACK, &self.light),
             ceiling: ceiling(quality, quality.height),
             fps: quality.fps,
         }
@@ -457,8 +456,8 @@ async fn publish_layer(
         .map_err(start_failed)
 }
 
-/// Who needs the light layer encoded: a viewer through the room (ADR-0065), or one with a
-/// direct connection the streamer put on it (ADR-0081).
+/// Who needs the light layer encoded: only a viewer through the room (ADR-0065); a direct
+/// connection always carries the full one (ADR-0109).
 #[derive(Default)]
 struct LightWanted {
     relayed: AtomicBool,
@@ -467,7 +466,7 @@ struct LightWanted {
 
 impl LightWanted {
     fn any(&self) -> bool {
-        self.relayed.load(Ordering::Relaxed) || self.steering.light_direct.load(Ordering::Relaxed)
+        self.relayed.load(Ordering::Relaxed)
     }
 }
 
@@ -807,7 +806,7 @@ impl Encoding {
     }
 
     /// One picture encoded and on its way, with its time. `key` is the wish for a key frame,
-    /// until met; `force_key` is a viewer's who has just come to this layer.
+    /// until met; `force_key` is a viewer's who has just come to this layer, if any can.
     fn send(
         &mut self,
         frame: &I420Buffer,
@@ -815,9 +814,10 @@ impl Encoding {
         source: &NativeVideoSource,
         key: &mut bool,
         rate: &Rate<'_>,
-        force_key: &AtomicBool,
+        force_key: Option<&AtomicBool>,
     ) -> Result<(), String> {
-        *key |= source.take_keyframe_request() | force_key.swap(false, Ordering::Relaxed);
+        *key |= source.take_keyframe_request()
+            | force_key.is_some_and(|force| force.swap(false, Ordering::Relaxed));
         let asked = source.take_rate_control_request();
         let target = match rate {
             Rate::Asked => asked.map(|r| r.target_bitrate_bps.min(u64::from(self.bitrate)) as u32),
@@ -865,7 +865,6 @@ fn light_thread(
     choice: EncoderChoice,
     started: Instant,
     video_began: &Notify,
-    steering: &Steering,
 ) {
     let light = light_quality(quality);
     let mut encoding: Option<Encoding> = None;
@@ -893,14 +892,7 @@ fn light_thread(
             }
         };
         let sent = current.and_then(|mut current| {
-            current.send(
-                &frame,
-                stamps.of(at),
-                source,
-                &mut key,
-                &Rate::Asked,
-                &steering.light_key,
-            )?;
+            current.send(&frame, stamps.of(at), source, &mut key, &Rate::Asked, None)?;
             Ok(current)
         });
         match sent {
@@ -1017,7 +1009,6 @@ fn stream_thread(
     let started = Instant::now();
     let (pictures, light_pictures) = mpsc::sync_channel(1);
     let light_began = Arc::clone(video_began);
-    let steering = Arc::clone(&wanted.steering);
     let light_worker = std::thread::Builder::new()
         .name("oc-stream-light".into())
         .spawn(move || {
@@ -1028,7 +1019,6 @@ fn stream_thread(
                 choice,
                 started,
                 &light_began,
-                &steering,
             );
         });
     let feed = LightFeed {
@@ -1205,7 +1195,7 @@ fn pump(
             source,
             &mut key,
             &Rate::Steered(&steering.full_target),
-            &steering.full_key,
+            Some(&steering.full_key),
         ) {
             eprintln!("[oc-stream] {e}");
             return;

@@ -35,7 +35,8 @@ pub enum Signal {
         line: i32,
         candidate: String,
     },
-    /// Streamer → viewer: the light picture comes now (`true`) or the full one again.
+    /// Streamer → viewer: the light picture comes now (`true`) or the full one again. Only
+    /// streamers older than ADR-0109 say it; the viewer still understands it.
     Layer { session: u64, light: bool },
     /// Streamer → viewer: no direct way between you; the light layer is in the room.
     Relay { session: u64 },

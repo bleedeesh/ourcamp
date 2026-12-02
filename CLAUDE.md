@@ -97,7 +97,7 @@ M7 готов. M8 (установка, ADR-0074, «M8 по шагам» в roadm
 (ADR-0104): тексты парой на месте — `tr("…", "…")` из `@ourcamp/ui/i18n.ts`, в Rust `oc_i18n::tr!`/`trf!`; не в константах
 модуля (язык ставит `await startLanguage()` после импортов), выбор — `language.json`, событие `language://changed`.
 Стримы напрямую (ветка `direct-streams`, ADR-0081): полный поток — от стримера каждому зрителю по своему соединению
-(`stream/direct/`: `send.rs`, `receive.rs`, `choice.rs` — выбор слоя стримером вместо `ladder.rs`), сигнализация
+(`stream/direct/`: `send.rs`, `receive.rs`, `rate.rs` — битрейт полного слоя; прямой зритель всегда на полном, без понижения, ADR-0109), сигнализация
 через канал данных комнаты (тема `oc.direct`, атрибут `oc.watching`), STUN на порту лагеря по UDP (`oc-server/stun.rs`),
 `can_publish_data` в токене всегда; в комнате только звук стрима и лёгкий поток (признак стрима). Потолки вдвое
 ниже, `OC_STREAM_BITRATE` в debug (ADR-0080). Место на диске: `pnpm slim` (ADR-0079).
