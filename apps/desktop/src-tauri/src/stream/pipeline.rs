@@ -37,7 +37,7 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindow};
 
 use super::mf::{EncoderChoice, EncoderSettings, H264Encoder};
-use super::pace::Pace;
+use super::pace::{Even, Pace};
 use super::preview::Preview;
 use super::rate::full_target;
 use super::sound::{Com, StreamSound};
@@ -604,27 +604,44 @@ impl ScreenStream {
     }
 }
 
-/// The times a layer's frames carry: from the moment each was captured, the viewer's player
-/// shows them by these (ADR-0097). Always forward: a repeated frame stamped when it was sent
-/// may come just before a new one captured a moment earlier.
+/// The times the stream's frames carry, from the moment each was captured (ADR-0097); the
+/// viewer shows them by these (ADR-0115). New pictures get even times (`Even`, ADR-0116);
+/// a repeat, or the same picture again, its own. Always forward: a repeat stamped when it was
+/// sent may come just before a new one captured a moment earlier.
 struct Stamps {
     started: Instant,
     last: Option<i64>,
+    even: Even,
+    /// The stream's interval, µs.
+    least: f64,
 }
 
 impl Stamps {
-    fn new(started: Instant) -> Self {
+    fn new(started: Instant, fps: u32) -> Self {
         Self {
             started,
             last: None,
+            even: Even::default(),
+            least: 1_000_000.0 / f64::from(fps.max(1)),
         }
     }
 
-    /// Microseconds from the stream's start to `at`, past the last one given.
-    fn of(&mut self, at: Instant) -> i64 {
+    /// Microseconds from the stream's start for a frame captured `at`, past the last one given.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        reason = "microseconds of a stream fit an f64 exactly for centuries"
+    )]
+    fn of(&mut self, at: Instant, new: bool) -> i64 {
         let micros = i64::try_from(at.saturating_duration_since(self.started).as_micros())
             .unwrap_or(i64::MAX);
-        let stamp = self.last.map_or(micros, |last| micros.max(last + 1));
+        let time = if new {
+            self.even.of(micros as f64, self.least).round() as i64
+        } else {
+            self.even.sent_at(micros as f64);
+            micros
+        };
+        let stamp = self.last.map_or(time, |last| time.max(last + 1));
         self.last = Some(stamp);
         stamp
     }
@@ -970,7 +987,7 @@ fn pump(
 ) {
     let mut pace = Pace::new(quality.fps);
     let interval = pace.interval();
-    let mut stamps = Stamps::new(started);
+    let mut stamps = Stamps::new(started, quality.fps);
     let mut key = true;
     let mut last: Option<I420Buffer> = None;
     // `last` holds a picture the pace thinned out, not sent yet.
@@ -1043,7 +1060,7 @@ fn pump(
             key = true;
         }
         let (picture, new) = numbering.of(frame, repeat && !unsent, !repeat, &mut report.same);
-        if let Err(e) = encoding.send(frame, stamps.of(at), picture, source, &mut key) {
+        if let Err(e) = encoding.send(frame, stamps.of(at, new), picture, source, &mut key) {
             eprintln!("[oc-stream] {e}");
             return;
         }
@@ -1058,11 +1075,12 @@ fn pump(
             // Still nothing new: the stream keeps its rate.
             at + interval
         } else {
-            // The next frame is due a frame's time after this one; a repeat waits half a frame
-            // more, so a frame that is a little late still comes first. Not from long ago: a
-            // frame that took long on its way does not bring the repeat on at once.
+            // The next frame is due a frame's time after this one; a repeat waits longer than
+            // the pause of a source that gives its pictures in pairs, so a picture a little
+            // late still comes first (ADR-0116). Not from long ago: a frame that took long on
+            // its way does not bring the repeat on at once.
             let floor = Instant::now().checked_sub(interval).unwrap_or(at);
-            at.max(floor) + interval * 3 / 2
+            at.max(floor) + pace.repeat_after()
         };
     }
 }
@@ -1175,12 +1193,21 @@ mod tests {
     #[test]
     fn stamps_count_from_the_capture_and_never_go_back() {
         let started = Instant::now();
-        let mut stamps = Stamps::new(started);
-        assert_eq!(stamps.of(started + Duration::from_millis(16)), 16_000);
+        let mut stamps = Stamps::new(started, 60);
+        assert_eq!(stamps.of(started + Duration::from_millis(16), true), 16_000);
         // A repeat stamped when sent, then a frame captured a moment before it.
-        assert_eq!(stamps.of(started + Duration::from_millis(40)), 40_000);
-        assert_eq!(stamps.of(started + Duration::from_millis(39)), 40_001);
-        assert_eq!(stamps.of(started + Duration::from_millis(50)), 50_000);
+        assert_eq!(
+            stamps.of(started + Duration::from_millis(40), false),
+            40_000
+        );
+        assert_eq!(
+            stamps.of(started + Duration::from_millis(39), false),
+            40_001
+        );
+        assert_eq!(
+            stamps.of(started + Duration::from_millis(50), false),
+            50_000
+        );
     }
 
     #[test]

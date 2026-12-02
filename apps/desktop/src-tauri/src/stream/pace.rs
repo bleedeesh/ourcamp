@@ -1,30 +1,37 @@
-//! Which captured frames go into the stream, by the time each was captured (ADR-0097).
+//! Which captured frames go into the stream, by the time each was captured (ADR-0097), and
+//! the times they carry (ADR-0116).
 //!
 //! The stream used to keep a clock of its own and take the newest frame on every tick. A
 //! source at a rate close to the stream's (a console through a capture card at 59.94, a
 //! 60 Hz screen) drifts against such a clock, and wherever their phases meet, a frame is sent
 //! twice and the next one never: a jerk on every fast movement. Here every frame of a source
-//! no faster than the stream goes on, at the moment it came; a faster source is thinned out
-//! evenly.
+//! no faster than the stream goes on; a faster source is thinned out evenly.
 //!
-//! Two rules decide. A frame goes only if
-//! * it is far enough from the last one sent, [`MIN_GAP`] of the stream's interval: two
-//!   frames the system hands over together do not both go;
-//! * the time saved up since the last one sent reaches a frame's worth, give or take half the
-//!   time to the source's next frame: of the source's frames, the one nearest to the moment a
-//!   frame is due goes. The average stays at the stream's rate however fast the source, a
-//!   late frame does not cost the next one its place, and of a source two or four times as
-//!   fast it is always the same frame of each group, not one by turns.
+//! One rule decides: a frame goes if the time saved up since the last one sent reaches a
+//! frame's worth, give or take half the time to the source's next frame. Of the source's
+//! frames, the one nearest to the moment a frame is due goes. The average stays at the
+//! stream's rate however fast the source, a late frame does not cost the next one its place,
+//! and of a source two or four times as fast it is always the same frame of each group, not
+//! one by turns.
+//!
+//! Frames that come close together are not dropped for it (ADR-0116): a window with frame
+//! generation hands its pictures over in pairs a few ms apart, then waits 25–30 ms, and every
+//! second picture used to be lost. They go, and [`Even`] gives them even times, so the viewer
+//! shows them a frame apart.
 
 use std::time::{Duration, Instant};
 
-/// The least time between two frames sent, in the stream's intervals. Over two thirds, a
-/// 60 fps source shown on a 144 Hz screen (its frames 14 and 21 ms apart) would lose the short
-/// ones; the lower, the more of a source's jitter gets through as frames close together.
-const MIN_GAP: f64 = 0.6;
 /// How many frames' worth of time may be saved up: enough for a source whose frames come
-/// unevenly (a window shown on a screen of another rate), not enough for a burst.
-const MAX_CREDIT: f64 = 2.0;
+/// unevenly (a window shown on a screen of another rate, pictures in pairs), not enough for a
+/// burst.
+const MAX_CREDIT: f64 = 3.0;
+/// After how many of the stream's intervals with no new frame the last picture is sent again
+/// (ADR-0097, 0116): later than the pause of a source that hands its frames over in pairs, so a
+/// repeat never takes the place of a picture a few ms late.
+pub(super) const REPEAT_AFTER: f64 = 2.5;
+/// How much of the way from the even time to the frame's own an even time moves, frame by
+/// frame: slowly, so the times stay even, and still with the source as it drifts.
+const FOLLOW: f64 = 0.125;
 
 /// The stream's pace for frames as they come.
 #[derive(Debug, Clone)]
@@ -34,8 +41,6 @@ pub(super) struct Pace {
     credit: f64,
     /// When the newest frame offered was captured.
     seen: Option<Instant>,
-    /// When the last frame sent was captured.
-    sent: Option<Instant>,
 }
 
 impl Pace {
@@ -45,13 +50,17 @@ impl Pace {
             interval: Duration::from_secs_f64(1.0 / f64::from(fps.max(1))),
             credit: 1.0,
             seen: None,
-            sent: None,
         }
     }
 
     /// The time between two frames of the stream.
     pub(super) fn interval(&self) -> Duration {
         self.interval
+    }
+
+    /// How long without a new frame before the last picture goes again.
+    pub(super) fn repeat_after(&self) -> Duration {
+        self.interval.mul_f64(REPEAT_AFTER)
     }
 
     /// Whether the frame captured `at` goes into the stream.
@@ -63,16 +72,64 @@ impl Pace {
         });
         self.credit = (self.credit + step).min(MAX_CREDIT);
         self.seen = Some(self.seen.map_or(at, |seen| seen.max(at)));
-        let far_enough = self.sent.is_none_or(|sent| {
-            at.saturating_duration_since(sent).as_secs_f64() >= interval * MIN_GAP
-        });
-        if far_enough && self.credit + step / 2.0 >= 1.0 {
+        if self.credit + step / 2.0 >= 1.0 {
             self.credit -= 1.0;
-            self.sent = Some(at);
             true
         } else {
             false
         }
+    }
+}
+
+/// Even times for the frames sent (ADR-0116), in microseconds from the stream's start.
+///
+/// A source's frames come when the system hands them over, not when they were meant to be
+/// seen: a game at 60 shown on a 144 Hz screen gives them 14 and 21 ms apart, frame generation
+/// in a window gives them in pairs. Each frame's time is the last one's plus the source's own
+/// usual step, moved a little toward when the frame really came. A frame further than a step
+/// from that keeps its own time: a real pause stays a pause, and a game at 30 stays at 30.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Even {
+    /// The last time given, µs.
+    last: Option<f64>,
+    /// The source's usual step between new frames, µs.
+    step: Option<f64>,
+    /// When the last frame came, µs.
+    came: Option<f64>,
+}
+
+impl Even {
+    /// The time for a frame that came `came` µs into the stream, `least` µs being the
+    /// stream's interval: no step is taken as shorter.
+    pub(super) fn of(&mut self, came: f64, least: f64) -> f64 {
+        if let Some(before) = self.came.replace(came) {
+            let gap = came - before;
+            // A pause is not the source's step.
+            if gap > 0.0 && gap < 4.0 * least {
+                let step = self.step.map_or(gap, |step| step + (gap - step) / 16.0);
+                self.step = Some(step);
+            }
+        }
+        let time = match (self.last, self.step) {
+            (Some(previous), Some(step)) => {
+                let step = step.max(least);
+                let due = previous + step;
+                let off = came - due;
+                if off.abs() < step {
+                    due + off * FOLLOW
+                } else {
+                    came
+                }
+            }
+            _ => came,
+        };
+        self.last = Some(time);
+        time
+    }
+
+    /// Something else went out with this time: the next even time follows it.
+    pub(super) fn sent_at(&mut self, time: f64) {
+        self.last = Some(self.last.map_or(time, |last| last.max(time)));
     }
 }
 
@@ -195,12 +252,12 @@ mod tests {
     }
 
     /// What `pump` in `pipeline.rs` sends of `frames` until `end`: each frame the pace takes,
-    /// and a repeat when none came for one and a half intervals, through the pace too.
+    /// and a repeat when none came for [`REPEAT_AFTER`] intervals, through the pace too.
     fn with_repeats(fps: u32, frames: &[Instant], end: Instant) -> Vec<Instant> {
         let mut pace = Pace::new(fps);
         let interval = pace.interval();
         let mut out = Vec::new();
-        let mut repeat_at = frames[0] + interval * 3 / 2;
+        let mut repeat_at = frames[0] + pace.repeat_after();
         let mut next = frames.iter().peekable();
         loop {
             let frame = next.peek().copied().copied();
@@ -209,7 +266,7 @@ mod tests {
                     next.next();
                     if pace.offer(at) {
                         out.push(at);
-                        repeat_at = at + interval * 3 / 2;
+                        repeat_at = at + pace.repeat_after();
                     }
                 }
                 _ if repeat_at >= end => return out,
@@ -264,5 +321,107 @@ mod tests {
         assert!(pace.offer(start));
         assert!(!pace.offer(start.checked_sub(Duration::from_millis(5)).unwrap()));
         assert!(pace.offer(start + Duration::from_millis(17)));
+    }
+
+    /// 60 pictures a second handed over in pairs: two 5 ms apart, then the rest of 33 ms —
+    /// what a window with frame generation gave on the streamer's report (ADR-0116).
+    fn pairs(seconds: f64) -> Vec<Instant> {
+        let start = Instant::now() + Duration::from_secs(1);
+        let pair = Duration::from_secs_f64(2.0 / 60.0);
+        (0..(seconds * 30.0) as u32)
+            .flat_map(|n| {
+                let first = start + pair * n;
+                [first, first + Duration::from_millis(5)]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn pictures_in_pairs_all_go() {
+        let frames = pairs(30.0);
+        let end = *frames.last().unwrap();
+        let sent = with_repeats(60, &frames, end);
+        // The first pair's second may go before any time is saved up; none after it.
+        assert!(
+            sent.len() >= frames.len() - 1,
+            "{} of {}",
+            sent.len(),
+            frames.len()
+        );
+        assert!(
+            sent.iter().all(|at| frames.contains(at)),
+            "no repeat in between"
+        );
+    }
+
+    /// The even times of `frames`, in ms, as `pump` gives them.
+    fn even_times(frames: &[Instant], fps: u32) -> Vec<f64> {
+        let least = 1_000_000.0 / f64::from(fps);
+        let mut even = Even::default();
+        frames
+            .iter()
+            .map(|at| even.of(at.duration_since(frames[0]).as_secs_f64() * 1e6, least) / 1000.0)
+            .collect()
+    }
+
+    #[test]
+    fn pictures_in_pairs_get_times_a_frame_apart() {
+        let times = even_times(&pairs(10.0), 60);
+        for step in times[60..].windows(2).map(|w| w[1] - w[0]) {
+            assert!((step - 16.667).abs() < 1.0, "{step:.2} ms");
+        }
+    }
+
+    #[test]
+    fn a_game_on_a_faster_screen_gets_even_times() {
+        // 60 fps shown on 144 Hz: the frames come 14 or 21 ms apart.
+        let vblank = 1.0 / 144.0;
+        let start = Instant::now();
+        let frames: Vec<Instant> = (0..600)
+            .map(|n| {
+                start + Duration::from_secs_f64((f64::from(n) / 60.0 / vblank).ceil() * vblank)
+            })
+            .collect();
+        let times = even_times(&frames, 60);
+        for step in times[60..].windows(2).map(|w| w[1] - w[0]) {
+            assert!((step - 16.667).abs() < 1.0, "{step:.2} ms");
+        }
+    }
+
+    #[test]
+    fn a_slower_game_and_a_pause_keep_their_own_times() {
+        // 30 fps: each frame two of the stream's intervals apart, and so they stay.
+        let start = Instant::now();
+        let thirty: Vec<Instant> = (0..300)
+            .map(|n| start + Duration::from_secs_f64(f64::from(n) / 30.0))
+            .collect();
+        let times = even_times(&thirty, 60);
+        for step in times[30..].windows(2).map(|w| w[1] - w[0]) {
+            assert!((step - 33.333).abs() < 1.0, "{step:.2} ms");
+        }
+        // A second of nothing is a second of nothing.
+        let mut paused = thirty.clone();
+        paused.push(*thirty.last().unwrap() + Duration::from_secs(1));
+        let times = even_times(&paused, 60);
+        let last = times[times.len() - 1] - times[times.len() - 2];
+        assert!((last - 1000.0).abs() < 1.0, "{last:.2} ms");
+    }
+
+    #[test]
+    fn even_times_stay_with_a_drifting_source() {
+        // A console at 59.94 for a minute: the times end where the frames end.
+        let frames = frames(60_000.0 / 1001.0, 60.0, wobble(4_000));
+        let times = even_times(&frames, 60);
+        let real = frames
+            .last()
+            .unwrap()
+            .duration_since(frames[0])
+            .as_secs_f64()
+            * 1000.0;
+        assert!(
+            (times.last().unwrap() - real).abs() < 8.0,
+            "{} vs {real}",
+            times.last().unwrap()
+        );
     }
 }
