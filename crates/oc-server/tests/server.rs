@@ -2002,6 +2002,8 @@ async fn members_report_their_link_and_strangers_cannot() {
         loss_in_pct: Some(7.5),
         loss_out_pct: None,
         jitter_ms: Some(12),
+        stream: None,
+        watch: None,
     };
     client.report_link(&lena, &report).await.unwrap();
     let stranger = oc_camp_client::Session::restore("AAAA".into(), "x".into(), Role::Member);

@@ -1539,15 +1539,21 @@ impl RoomHost for Host {
         }
     }
 
-    fn link_report(&self, report: oc_proto::LinkReport) {
+    fn link_report(&self, mut report: oc_proto::LinkReport) {
         let Some(live) = self.live.upgrade() else {
             return;
         };
         let live = lock(&live);
         // Only the session in use speaks for us: an old one may still be closing.
-        if live.session.as_ref().map(|s| s.id) != Some(self.session_id) {
+        let Some(session) = live.session.as_ref().filter(|s| s.id == self.session_id) else {
             return;
-        }
+        };
+        // How our stream and the one we watch went, for the camp's log (ADR-0115).
+        report.stream = session
+            .stream
+            .as_ref()
+            .and_then(|outgoing| outgoing.stream.sending().take_report());
+        report.watch = session.viewer.as_ref().and_then(Viewer::take_report);
         if let Some(listener) = &live.link_report_listener {
             listener(report);
         }

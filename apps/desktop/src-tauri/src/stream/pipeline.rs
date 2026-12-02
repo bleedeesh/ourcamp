@@ -12,7 +12,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use livekit::options::{
-    DegradationPreference, TrackPublishOptions, VideoCodec, VideoEncoderBackend, VideoEncoding,
+    DegradationPreference, FrameMetadataFeatures, TrackPublishOptions, VideoCodec,
+    VideoEncoderBackend, VideoEncoding,
 };
 use livekit::publication::LocalTrackPublication;
 use livekit::track::{LocalTrack, LocalVideoTrack};
@@ -21,11 +22,12 @@ use livekit::webrtc::desktop_capturer::{
 };
 use livekit::webrtc::native::yuv_helper;
 use livekit::webrtc::video_frame::{
-    EncodedFrameType, EncodedVideoCodec, EncodedVideoFrame, I420Buffer, VideoBuffer,
+    EncodedFrameType, EncodedVideoCodec, EncodedVideoFrame, FrameMetadata, I420Buffer, VideoBuffer,
 };
 use livekit::webrtc::video_source::native::NativeVideoSource;
 use livekit::webrtc::video_source::{RtcVideoSource, VideoResolution};
 use livekit::Room;
+use oc_proto::StreamStats;
 use tokio::sync::oneshot;
 use windows::core::PWSTR;
 use windows::Win32::Foundation::{CloseHandle, HWND};
@@ -402,7 +404,13 @@ struct Ready {
 
 /// The stream's track, as the room should know it.
 fn stream_options(max_bitrate: u32, fps: u32) -> TrackPublishOptions {
+    // Each frame says when it was captured and which picture it shows (ADR-0115): the viewer
+    // shows them evenly by the first and counts only new pictures by the second.
+    let mut marks = FrameMetadataFeatures::default();
+    marks.user_timestamp = true;
+    marks.frame_id = true;
     TrackPublishOptions {
+        frame_metadata_features: marks,
         source: STREAM_SOURCE,
         video_codec: VideoCodec::H264,
         // A pre-encoded source: `WebRTC` only packetizes what we send.
@@ -688,6 +696,7 @@ impl Encoding {
         &mut self,
         frame: &I420Buffer,
         timestamp: i64,
+        picture: u32,
         source: &NativeVideoSource,
         key: &mut bool,
     ) -> Result<(), String> {
@@ -717,10 +726,75 @@ impl Encoding {
                     width: self.width,
                     height: self.height,
                 },
-                frame_metadata: None,
+                frame_metadata: Some(marks(unit.timestamp_us, picture)),
             });
         }
         Ok(())
+    }
+}
+
+/// What a frame carries to the viewers (ADR-0115): when it was captured, in microseconds
+/// from the stream's start (never 0, which means none), and the number of its picture.
+fn marks(timestamp_us: i64, picture: u32) -> FrameMetadata {
+    FrameMetadata {
+        user_timestamp: Some(u64::try_from(timestamp_us).unwrap_or(0).max(1)),
+        frame_id: Some(picture),
+        user_data: None,
+    }
+}
+
+/// A picture's fingerprint (ADR-0115): every eighth row of its brightness, enough to tell a
+/// new picture from the same one again. Not a guard against anything: a change it misses only
+/// counts as the same picture.
+fn fingerprint(picture: &I420Buffer) -> u64 {
+    const PRIME: u64 = 0x0000_0100_0000_01b3;
+    let (stride, _, _) = picture.strides();
+    let (y, _, _) = picture.data();
+    let width = picture.width() as usize;
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for row in y.chunks(stride.max(1) as usize).step_by(8) {
+        let row = &row[..width.min(row.len())];
+        let (words, rest) = row.as_chunks::<8>();
+        for word in words {
+            hash = (hash ^ u64::from_le_bytes(*word)).wrapping_mul(PRIME);
+        }
+        for &byte in rest {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(PRIME);
+        }
+    }
+    hash
+}
+
+/// The pictures sent, by number (ADR-0115): a frame gets a new number only when it shows a
+/// picture other than the last one sent.
+#[derive(Default)]
+struct Numbering {
+    number: u32,
+    print: Option<u64>,
+}
+
+impl Numbering {
+    /// The number for `frame`, and whether it is a new picture. `again`: a repeat of what was
+    /// sent, which shows nothing new; `same` counts the source's frames that showed the same.
+    fn of(
+        &mut self,
+        frame: &I420Buffer,
+        again: bool,
+        from_source: bool,
+        same: &mut u32,
+    ) -> (u32, bool) {
+        if again {
+            return (self.number, false);
+        }
+        let print = fingerprint(frame);
+        let new = self.print.replace(print) != Some(print);
+        if new {
+            // Never 0: that is no number at all.
+            self.number = self.number.wrapping_add(1).max(1);
+        } else if from_source {
+            *same += 1;
+        }
+        (self.number, new)
     }
 }
 
@@ -815,9 +889,13 @@ struct Report {
     missed: u32,
     /// Of them, those the pace thinned out: a source faster than the stream.
     thinned: u32,
-    /// Frames sent, the repeats among them.
+    /// Of the frames sent that the source made, those showing the same picture as the one
+    /// before (ADR-0115).
+    same: u32,
+    /// Frames sent, the repeats among them, and the new pictures among them.
     sent: u32,
     repeated: u32,
+    new: u32,
     /// Of the repeats, those that carried a picture not sent before: a frame the pace had
     /// thinned out, going late. The rest show again what the viewers already have.
     late: u32,
@@ -838,18 +916,38 @@ impl Report {
     fn say(&self, over: Duration) {
         eprintln!(
             "[oc-stream] {} s: {} frames from the source ({} missed by the capture, {} thinned \
-             out), {} sent ({} repeats, {} of them a thinned frame late); longest wait {} ms, \
-             {} waits over 1.5 frames",
+             out, {} the same picture), {} sent ({} new pictures, {} repeats, {} of them a \
+             thinned frame late); longest wait {} ms, {} waits over 1.5 frames",
             over.as_secs(),
             self.made,
             self.missed,
             self.thinned,
+            self.same,
             self.sent,
+            self.new,
             self.repeated,
             self.late,
             self.longest.as_millis(),
             self.long,
         );
+    }
+
+    /// The same, for the camp's log (ADR-0115).
+    fn stats(&self, over: Duration, quality: StreamQuality, kbps: u32) -> StreamStats {
+        StreamStats {
+            seconds: u32::try_from(over.as_secs()).unwrap_or(u32::MAX),
+            height: quality.height,
+            fps: quality.fps,
+            made: self.made,
+            missed: self.missed,
+            thinned: self.thinned,
+            same: self.same,
+            sent: self.sent,
+            repeated: self.repeated,
+            new: self.new,
+            longest_ms: u32::try_from(self.longest.as_millis()).unwrap_or(u32::MAX),
+            kbps,
+        }
     }
 }
 
@@ -882,6 +980,7 @@ fn pump(
     let mut repeat_at = Instant::now() + interval * 3 / 2;
     let mut report = Report::default();
     let mut reported = Instant::now();
+    let mut numbering = Numbering::default();
     while !stop.load(Ordering::Relaxed) {
         if frames.gone() {
             eprintln!("[oc-stream] the source is gone");
@@ -889,6 +988,7 @@ fn pump(
         }
         if reported.elapsed() >= REPORT_EVERY {
             report.say(reported.elapsed());
+            sending.put_report(report.stats(reported.elapsed(), quality, encoding.applied / 1000));
             report = Report::default();
             reported = Instant::now();
         }
@@ -942,13 +1042,17 @@ fn pump(
             }
             key = true;
         }
-        if let Err(e) = encoding.send(frame, stamps.of(at), source, &mut key) {
+        let (picture, new) = numbering.of(frame, repeat && !unsent, !repeat, &mut report.same);
+        if let Err(e) = encoding.send(frame, stamps.of(at), picture, source, &mut key) {
             eprintln!("[oc-stream] {e}");
             return;
         }
         report.sent += 1;
         unsent = false;
-        sending.sent(encoding.height);
+        if new {
+            report.new += 1;
+            sending.sent(encoding.height);
+        }
         preview.offer(frame);
         repeat_at = if repeat {
             // Still nothing new: the stream keeps its rate.
@@ -987,6 +1091,33 @@ mod tests {
 
     const fn q(height: u32, fps: u32) -> StreamQuality {
         StreamQuality { height, fps }
+    }
+
+    #[test]
+    fn a_fingerprint_tells_a_new_picture_from_the_same_one() {
+        let picture = |shade: u8, row: usize| {
+            let mut buffer = I420Buffer::new(64, 32);
+            let (stride, _, _) = buffer.strides();
+            let (y, _, _) = buffer.data_mut();
+            // A new buffer holds whatever its memory held.
+            y.fill(0);
+            y[row * stride as usize + 5] = shade;
+            buffer
+        };
+        assert_eq!(fingerprint(&picture(9, 0)), fingerprint(&picture(9, 0)));
+        assert_ne!(fingerprint(&picture(9, 0)), fingerprint(&picture(10, 0)));
+        assert_ne!(fingerprint(&picture(9, 16)), fingerprint(&picture(10, 16)));
+        assert_eq!(
+            fingerprint(&picture(9, 3)),
+            fingerprint(&picture(10, 3)),
+            "only every eighth row is looked at"
+        );
+        let marked = marks(0, 7);
+        assert_eq!(
+            (marked.user_timestamp, marked.frame_id),
+            (Some(1), Some(7)),
+            "never 0"
+        );
     }
 
     #[test]
@@ -1309,6 +1440,37 @@ mod tests {
         (count, size)
     }
 
+    /// What the frames of `seconds` carried (ADR-0115): how many came, how many had marks, the
+    /// pictures' numbers, and whether their capture times only went forward.
+    async fn marks_seen(
+        track: &RemoteVideoTrack,
+        seconds: u64,
+    ) -> (u32, u32, std::collections::BTreeSet<u32>, bool) {
+        use futures_util::StreamExt;
+        use livekit::webrtc::video_stream::native::NativeVideoStream;
+
+        let mut decoded = NativeVideoStream::new(track.rtc_track());
+        let (mut frames, mut marked) = (0, 0);
+        let mut numbers = std::collections::BTreeSet::new();
+        let (mut last, mut forward) = (0, true);
+        let _ = tokio::time::timeout(Duration::from_secs(seconds), async {
+            while let Some(frame) = decoded.next().await {
+                frames += 1;
+                let Some(marks) = frame.frame_metadata else {
+                    continue;
+                };
+                marked += 1;
+                numbers.extend(marks.frame_id);
+                if let Some(at) = marks.user_timestamp {
+                    forward &= at > last;
+                    last = at;
+                }
+            }
+        })
+        .await;
+        (frames, marked, numbers, forward)
+    }
+
     /// One picture and then nothing, like a window that does not change.
     struct Still {
         stripes: Stripes,
@@ -1348,6 +1510,11 @@ mod tests {
             let (count, size) = watch(&track, 3).await;
             assert_eq!(size, (1280, 720));
             assert!(count > 45, "near 30 a second, got {count}");
+            // The repeats carry the one picture's number: a viewer counts no motion (ADR-0115).
+            let (frames, marked, numbers, forward) = marks_seen(&track, 2).await;
+            assert_eq!(marked, frames, "every frame marked");
+            assert_eq!(numbers.len(), 1, "{numbers:?}");
+            assert!(forward, "capture times go forward");
             stream.stop().await;
             room.leave().await;
         });
@@ -1386,6 +1553,15 @@ mod tests {
                 arrived_bps > ceiling * 0.4,
                 "{arrived_bps} bit/s arrived of {ceiling}"
             );
+            // Noise is a new picture every frame, and the marks come through the camp.
+            let (frames, marked, numbers, forward) = marks_seen(&track, 2).await;
+            assert_eq!(marked, frames, "every frame marked");
+            assert!(
+                numbers.len() * 10 >= frames as usize * 9,
+                "{} pictures in {frames} frames",
+                numbers.len()
+            );
+            assert!(forward, "capture times go forward");
             stream.stop().await;
             room.leave().await;
         });

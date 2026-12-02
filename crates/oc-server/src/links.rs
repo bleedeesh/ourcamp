@@ -12,7 +12,7 @@ use std::fmt::{self, Write as _};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use oc_proto::{CampState, LinkGrade, LinkReport, LINK_REPORT_SECS};
+use oc_proto::{CampState, LinkGrade, LinkReport, StreamStats, WatchStats, LINK_REPORT_SECS};
 use tokio::sync::watch;
 
 use crate::livekit::Traffic;
@@ -52,7 +52,7 @@ impl LinkReports {
         reports.retain(|_, (at, _)| now.saturating_duration_since(*at) <= STALE);
         reports
             .iter()
-            .map(|(id, (_, report))| (id.clone(), *report))
+            .map(|(id, (_, report))| (id.clone(), report.clone()))
             .collect()
     }
 
@@ -170,7 +170,7 @@ fn seen_in_voice(
                 .iter()
                 .find(|m| m.user_id == present.user_id)
                 .map_or(present.user_id.as_str(), |m| m.name.as_str());
-            Some((name.to_owned(), *report))
+            Some((name.to_owned(), report.clone()))
         })
         .collect()
 }
@@ -203,6 +203,46 @@ fn describe(name: &str, report: &LinkReport) -> String {
         line.push_str("  <- bad");
     }
     line
+}
+
+/// The streamer's line in the log (ADR-0115): what the source gave and what went out.
+pub fn describe_stream(name: &str, s: &StreamStats) -> String {
+    let per_s = |n: u32| f64::from(n) / f64::from(s.seconds.max(1));
+    format!(
+        "{name}: {}p{} · source {:.1}/s (missed {}, thinned {}, same picture {}, longest wait {} ms) · sent {:.1}/s, new {:.1}/s, repeats {} · {} kbit/s",
+        s.height,
+        s.fps,
+        per_s(s.made),
+        s.missed,
+        s.thinned,
+        s.same,
+        s.longest_ms,
+        per_s(s.sent),
+        per_s(s.new),
+        s.repeated,
+        s.kbps,
+    )
+}
+
+/// A viewer's line in the log (ADR-0115): what arrived and how evenly it was shown.
+pub fn describe_watch(name: &str, streamer: &str, w: &WatchStats) -> String {
+    let per_s = |n: u32| f64::from(n) / f64::from(w.seconds.max(1));
+    let usual = if w.usual_ms.is_finite() {
+        w.usual_ms
+    } else {
+        0.0
+    };
+    format!(
+        "{name} watches {streamer}: {}p · arrived {:.1}/s, new {:.1}/s · shown {:.1}/s, late {} · step {usual:.1} ms, longest {} ms, jerks {} · delay {} ms",
+        w.height,
+        per_s(w.arrived),
+        per_s(w.new),
+        per_s(w.shown),
+        w.late,
+        w.longest_ms,
+        w.jerks,
+        w.delay_ms,
+    )
 }
 
 /// The server's own side of the picture.
@@ -280,6 +320,8 @@ mod tests {
             loss_in_pct: Some(0.0),
             loss_out_pct: Some(0.2),
             jitter_ms: Some(3),
+            stream: None,
+            watch: None,
         }
     }
 
@@ -291,7 +333,10 @@ mod tests {
     }
 
     fn seen(lines: &[(&str, LinkReport)]) -> Vec<(String, LinkReport)> {
-        lines.iter().map(|(n, r)| ((*n).to_owned(), *r)).collect()
+        lines
+            .iter()
+            .map(|(n, r)| ((*n).to_owned(), r.clone()))
+            .collect()
     }
 
     #[test]
@@ -448,8 +493,49 @@ mod tests {
             loss_out_pct: None,
             jitter_ms: None,
             grade: LinkGrade::Good,
+            stream: None,
+            watch: None,
         };
         assert_eq!(describe("Дима", &bare), "Дима: good");
+    }
+
+    #[test]
+    fn stream_lines_say_per_second_what_was_new() {
+        let stream = StreamStats {
+            seconds: 10,
+            height: 1440,
+            fps: 60,
+            made: 600,
+            missed: 2,
+            thinned: 0,
+            same: 300,
+            sent: 600,
+            repeated: 0,
+            new: 300,
+            longest_ms: 34,
+            kbps: 18_000,
+        };
+        assert_eq!(
+            describe_stream("abeme", &stream),
+            "abeme: 1440p60 · source 60.0/s (missed 2, thinned 0, same picture 300, longest wait 34 ms) · sent 60.0/s, new 30.0/s, repeats 0 · 18000 kbit/s"
+        );
+        let watch = WatchStats {
+            streamer: "u1".into(),
+            seconds: 10,
+            height: 1440,
+            arrived: 600,
+            new: 300,
+            shown: 299,
+            late: 1,
+            usual_ms: f32::NAN,
+            longest_ms: 50,
+            jerks: 3,
+            delay_ms: 20,
+        };
+        assert_eq!(
+            describe_watch("bleedeesh", "abeme", &watch),
+            "bleedeesh watches abeme: 1440p · arrived 60.0/s, new 30.0/s · shown 29.9/s, late 1 · step 0.0 ms, longest 50 ms, jerks 3 · delay 20 ms"
+        );
     }
 
     #[test]

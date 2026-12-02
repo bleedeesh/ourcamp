@@ -34,15 +34,17 @@ const MARGIN: f64 = 12.0;
 /// How often the stream's numbers are counted.
 const EVERY: Duration = Duration::from_secs(1);
 
-/// A corner of the main screen.
+/// A corner of the main screen, or the middle of its top or bottom edge.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Corner {
     TopLeft,
+    TopCenter,
     /// Where game windows keep the least: their menus and maps sit on the left and below.
     #[default]
     TopRight,
     BottomLeft,
+    BottomCenter,
     BottomRight,
 }
 
@@ -230,10 +232,13 @@ fn corner_position(origin: (i32, i32), size: (u32, u32), scale: f64, corner: Cor
     let right = origin.0 + size.0.cast_signed() - width - margin;
     let bottom = origin.1 + size.1.cast_signed() - height - margin;
     let (left, top) = (origin.0 + margin, origin.1 + margin);
+    let center = origin.0 + (size.0.cast_signed() - width) / 2;
     match corner {
         Corner::TopLeft => (left, top),
+        Corner::TopCenter => (center, top),
         Corner::TopRight => (right, top),
         Corner::BottomLeft => (left, bottom),
+        Corner::BottomCenter => (center, bottom),
         Corner::BottomRight => (right, bottom),
     }
 }
@@ -398,6 +403,11 @@ mod tests {
         assert_eq!(
             at(Corner::BottomRight),
             (1920 + 1920 - 390 - 18, 1040 - 660 - 18)
+        );
+        assert_eq!(at(Corner::TopCenter), (1920 + (1920 - 390) / 2, 18));
+        assert_eq!(
+            at(Corner::BottomCenter),
+            (1920 + (1920 - 390) / 2, 1040 - 660 - 18)
         );
     }
 

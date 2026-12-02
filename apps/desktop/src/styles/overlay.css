@@ -22,7 +22,13 @@ body,
   align-items: flex-end;
 }
 
+.overlay[data-corner="topCenter"],
+.overlay[data-corner="bottomCenter"] {
+  align-items: center;
+}
+
 .overlay[data-corner="bottomLeft"],
+.overlay[data-corner="bottomCenter"],
 .overlay[data-corner="bottomRight"] {
   justify-content: flex-end;
 }

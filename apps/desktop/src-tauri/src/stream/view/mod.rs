@@ -7,10 +7,11 @@
 
 mod arrivals;
 mod awake;
+mod pacing;
 mod render;
 mod surface;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::num::NonZeroIsize;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::JoinHandle;
@@ -20,8 +21,9 @@ use futures_util::StreamExt;
 use livekit::prelude::*;
 use livekit::webrtc::audio_stream::native::{NativeAudioStream, NativeAudioStreamOptions};
 use livekit::webrtc::prelude::I420Buffer;
-use livekit::webrtc::video_frame::VideoBuffer;
+use livekit::webrtc::video_frame::{FrameMetadata, VideoBuffer};
 use livekit::webrtc::video_stream::native::NativeVideoStream;
+use oc_proto::WatchStats;
 use raw_window_handle::{
     RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle,
 };
@@ -32,8 +34,9 @@ use super::preview::{Next, Preview};
 use super::{ViewStatus, STREAM_SOURCE, STREAM_TRACK, WATCHING};
 use crate::audio::engine::StreamOutlet;
 use crate::voice::room::{play, AbortOnDrop, REMOTE_QUEUE_FRAMES};
-use arrivals::Arrivals;
+use arrivals::{Arrivals, Steps};
 use awake::KeepDisplayOn;
+use pacing::Pacing;
 use render::Painter;
 use surface::{Input, VideoSurface};
 /// The numbers of the panel for the viewer's page. Must match `STREAM_VIEW_EVENT` in
@@ -45,12 +48,27 @@ const INPUT_EVENT: &str = "stream://input";
 /// `STREAM_READY_EVENT` there.
 const READY_EVENT: &str = "stream://ready";
 
-/// What goes to the render thread: only the newest, so a late one is never drawn.
+/// Pictures waiting longer than this many are dropped, the oldest first: the wait for
+/// evenness is two frames at most, so only a stalled screen gets here.
+const MOST_WAITING: usize = 8;
+
+/// A picture and its moment to go on the screen (ADR-0115).
+struct Timed {
+    at: Instant,
+    picture: I420Buffer,
+    /// A new picture, not the last one again.
+    new: bool,
+}
+
+/// What goes to the render thread: the pictures in the order of their moments. Of those
+/// whose moment has come, only the newest is drawn.
 #[derive(Default)]
 struct Mailbox {
-    picture: Option<I420Buffer>,
+    pictures: VecDeque<Timed>,
     size: Option<(u32, u32)>,
     stop: bool,
+    /// The new pictures as they went on the screen.
+    steps: Steps,
 }
 
 #[derive(Default)]
@@ -80,6 +98,8 @@ pub struct Viewer {
     mixer_replaced: Arc<Notify>,
     /// Your own stream's pictures, each time it starts again; `None` for someone else's.
     own: Option<mpsc::UnboundedSender<Arc<Preview>>>,
+    /// How the stream reached us over the last seconds, for the camp (ADR-0115).
+    report: Arc<Mutex<Option<WatchStats>>>,
 }
 
 impl Viewer {
@@ -117,6 +137,7 @@ impl Viewer {
         if let Some(preview) = own {
             let _ = previews.send(preview);
         }
+        let report = Arc::new(Mutex::new(None));
         let follow_task = tauri::async_runtime::spawn(follow(
             Follow {
                 room,
@@ -128,6 +149,8 @@ impl Viewer {
                 frames: None,
                 shown: false,
                 arrivals: Arrivals::new(Instant::now()),
+                pacing: Pacing::new(),
+                report: Arc::clone(&report),
                 outlet,
                 sound: None,
                 own: is_own,
@@ -149,7 +172,16 @@ impl Viewer {
             follow: follow_task,
             mixer_replaced,
             own: is_own.then_some(previews),
+            report,
         })
+    }
+
+    /// How the stream reached us over the last seconds, not taken yet (ADR-0115).
+    pub fn take_report(&self) -> Option<WatchStats> {
+        self.report
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 
     /// Whether this is your own stream.
@@ -354,16 +386,17 @@ impl Screen {
         self.surface.configure(self.painter.device(), &self.config);
     }
 
-    fn draw(&self) {
+    /// Draws the picture and puts it on the screen at the next refresh; whether it did.
+    fn draw(&self) -> bool {
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame)
             | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 self.surface.configure(self.painter.device(), &self.config);
-                return;
+                return false;
             }
             // The window is covered, or the moment is unlucky: the next picture tries again.
-            _ => return,
+            _ => return false,
         };
         let view = frame
             .texture
@@ -371,6 +404,7 @@ impl Screen {
         self.painter
             .draw(&view, (self.config.width, self.config.height));
         self.painter.queue().present(frame);
+        true
     }
 }
 
@@ -381,8 +415,11 @@ fn surface_size(size: (u32, u32), most: u32) -> (u32, u32) {
     (size.0.clamp(1, most), size.1.clamp(1, most))
 }
 
-/// Draws whatever is newest until told to stop. A thread of its own: presenting waits for
-/// the screen, and nothing else should wait with it.
+/// Draws the pictures at their moments until told to stop (ADR-0115). A thread of its own:
+/// presenting waits for the screen's refresh, and nothing else should wait with it. While
+/// pictures wait, each refresh is drawn and shows the newest whose moment has come, so every
+/// picture stays on the screen for whole refreshes, as evenly as it was captured. With none
+/// waiting the thread sleeps.
 fn render_thread(
     target: VideoSurface,
     shared: &Shared,
@@ -404,7 +441,7 @@ fn render_thread(
     // Watching is not input: the screen must not go dark as if nobody were there.
     let _awake = KeepDisplayOn::new();
     loop {
-        let (picture, size) = {
+        let (due, size, waiting) = {
             let mut mailbox = shared
                 .wake
                 .wait_while(
@@ -412,21 +449,39 @@ fn render_thread(
                         .mailbox
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner),
-                    |m| !m.stop && m.picture.is_none() && m.size.is_none(),
+                    |m| !m.stop && m.pictures.is_empty() && m.size.is_none(),
                 )
                 .unwrap_or_else(PoisonError::into_inner);
             if mailbox.stop {
                 return;
             }
-            (mailbox.picture.take(), mailbox.size.take())
+            let now = Instant::now();
+            let mut due = None;
+            while mailbox.pictures.front().is_some_and(|p| p.at <= now) {
+                due = mailbox.pictures.pop_front();
+            }
+            (due, mailbox.size.take(), !mailbox.pictures.is_empty())
         };
         if let Some(size) = size {
             screen.resize(size);
         }
-        if let Some(picture) = picture {
-            screen.painter.upload(&picture);
+        if let Some(due) = &due {
+            screen.painter.upload(&due.picture);
         }
-        screen.draw();
+        let presented = screen.draw();
+        if due.is_some_and(|d| d.new) {
+            let now = Instant::now();
+            shared
+                .mailbox
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .steps
+                .shown(now);
+        }
+        if waiting && !presented {
+            // Nothing paces the loop while the window is covered.
+            std::thread::sleep(Duration::from_millis(4));
+        }
     }
 }
 
@@ -447,6 +502,10 @@ struct Follow {
     shown: bool,
     /// The pictures that came, for the panel and the log.
     arrivals: Arrivals,
+    /// When each picture goes on the screen (ADR-0115).
+    pacing: Pacing,
+    /// How the stream reached us, for the camp.
+    report: Arc<Mutex<Option<WatchStats>>>,
     outlet: StreamOutlet,
     /// The sound playing, for as long as it stays in here.
     sound: Option<AbortOnDrop>,
@@ -555,7 +614,8 @@ impl Follow {
 
     /// The stream is gone, for now: its window waits in case it comes back.
     fn ended(&mut self) {
-        self.arrivals.pause();
+        self.pacing.reset();
+        self.shared.with(|m| m.steps.pause());
         self.frames = None;
         self.shown = false;
         self.surface.show(false);
@@ -566,11 +626,25 @@ impl Follow {
         });
     }
 
-    /// A picture came: on screen.
-    fn picture(&mut self, picture: I420Buffer) {
+    /// A picture came, with what the streamer marked on it: to the screen at its moment.
+    fn picture(&mut self, picture: I420Buffer, marks: Option<&FrameMetadata>) {
         let height = picture.height();
-        self.arrivals.picture(Instant::now());
-        self.shared.with(|m| m.picture = Some(picture));
+        let due = self
+            .pacing
+            .due(Instant::now(), marks.and_then(|m| m.user_timestamp));
+        let new = self
+            .arrivals
+            .frame(marks.and_then(|m| m.frame_id), due.late);
+        self.shared.with(|m| {
+            m.pictures.push_back(Timed {
+                at: due.at,
+                picture,
+                new,
+            });
+            while m.pictures.len() > MOST_WAITING {
+                m.pictures.pop_front();
+            }
+        });
         if !self.shown {
             self.surface.show(true);
             self.shown = true;
@@ -579,6 +653,33 @@ impl Follow {
             s.live = true;
             s.height = height;
         });
+    }
+
+    /// Every [`arrivals::REPORT_EVERY`]: how the pictures came, to the log, and for someone
+    /// else's stream to the camp as well (ADR-0115).
+    fn say_how_it_came(&mut self, now: Instant) {
+        let height = self
+            .status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .height;
+        let stats = {
+            let mut mailbox = self
+                .shared
+                .mailbox
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            self.arrivals
+                .report(now, &mut mailbox.steps, self.pacing.delay(), height)
+        };
+        let Some(mut stats) = stats else {
+            return;
+        };
+        eprintln!("{}", arrivals::line(&stats));
+        if !self.own {
+            stats.streamer = self.identity.to_string();
+            *self.report.lock().unwrap_or_else(PoisonError::into_inner) = Some(stats);
+        }
     }
 
     fn event(&mut self, event: RoomEvent) {
@@ -705,16 +806,14 @@ async fn follow(
                 let now = Instant::now();
                 let fps = this.arrivals.fps(now);
                 this.report(|s| s.fps = fps);
-                if let Some(line) = this.arrivals.report(now) {
-                    eprintln!("{line}");
-                }
+                this.say_how_it_came(now);
             }
             frame = next_frame(&mut this.frames) => match frame {
-                Some(frame) => this.picture(frame.buffer.to_i420()),
+                Some(frame) => this.picture(frame.buffer.to_i420(), frame.frame_metadata.as_ref()),
                 None => this.frames = None,
             },
             next = next_preview(this.preview.as_deref()) => match next {
-                Next::Picture(picture) => this.picture(picture),
+                Next::Picture(picture) => this.picture(picture, None),
                 Next::Ended => {
                     this.ended();
                     if let Some(preview) = this.preview.take() {
