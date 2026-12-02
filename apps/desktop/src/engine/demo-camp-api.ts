@@ -333,7 +333,6 @@ export class DemoCampApi implements CampApi {
         ...DEMO_CHATS,
       ],
       self: { userId: DEMO_SELF_ID, name: this.#name || "Дима", role: "admin" as const },
-      offline: false,
       read: this.#read,
     };
   }

@@ -333,6 +333,9 @@ export class CampsController {
   /**
    * Leaves the open camp: its voice, then the camp itself; opens the next camp in the
    * list, or the first-run screen when none is left.
+   *
+   * The list does not wait for the camp's answer: a camp that is gone takes seconds to time
+   * out. The notice comes when the answer does (ADR-0106).
    */
   async leave(): Promise<void> {
     const { currentId, camps } = this.store.get();
@@ -340,13 +343,15 @@ export class CampsController {
     if (currentId === null) return;
     const name = camps.find((c) => c.id === currentId)?.name ?? "";
     await this.#voice.leave();
+    // The device forgets the camp before it tells it, so the next camp may open meanwhile.
+    const telling = this.#api.leave(currentId);
+    const rest = camps.filter((c) => c.id !== currentId);
+    this.store.patch({ camps: rest, currentId: null, offline: false });
+    const next = rest[0]?.id;
+    if (next === undefined) this.store.patch({ view: "empty" });
+    else await this.#open(next);
     try {
-      const told = await this.#api.leave(currentId);
-      const list = await this.#api.list();
-      this.store.patch({ camps: list.camps, currentId: null, offline: false });
-      const next = list.camps[0]?.id;
-      if (next === undefined) this.store.patch({ view: "empty" });
-      else await this.#open(next);
+      const told = await telling;
       this.store.patch({
         notice: told
           ? tr(`Вы покинули сервер «${name}»`, `You left the server “${name}”`)
@@ -597,14 +602,8 @@ export class CampsController {
     await this.#voice.openCamp(this.#toCamp(opened), opened.self.userId);
     // Each chat's last message comes with the first snapshot.
     this.#setChats({ channels: opened.channels, latest: {}, read: opened.read, selfId: opened.self.userId });
-    this.store.patch({
-      view: "camp",
-      currentId: opened.id,
-      offline: opened.offline,
-      error: opened.offline
-        ? tr("Сервер сейчас недоступен — показаны последние известные каналы", "The server is unavailable right now — showing the last known channels")
-        : null,
-    });
+    // Shown as last seen at once; whether the camp answers comes live (ADR-0106).
+    this.store.patch({ view: "camp", currentId: opened.id, offline: false, error: null });
   }
 }
 

@@ -53,8 +53,6 @@ export interface OpenCamp {
   readonly name: string;
   readonly channels: readonly ChannelInfo[];
   readonly self: { readonly userId: UserId; readonly name: string; readonly role: Role };
-  /** The camp server was unreachable; name and channels are the last known ones. */
-  readonly offline: boolean;
   /** Chat id → the last message read on this device (ADR-0044). */
   readonly read: Readonly<Record<string, number>>;
 }

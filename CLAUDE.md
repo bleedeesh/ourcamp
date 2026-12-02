@@ -57,6 +57,8 @@
   клиент на ПК — `OC_PROFILE=<имя>` (debug). Событие `voice://participants` (ADR-0011).
   Одна копия на профиль (`instance.lock`); разрыв комнаты сервером → `voice://disconnected`.
   Присутствие и роли: `Camps::follow` → `/api/v1/events` → `camp://state` (ADR-0021).
+  Окно не ждёт сервер (ADR-0106): `open` — из `camps.json`, свежее состояние, «нет связи», аватарка и имя — из
+  `follow`; выход сразу убирает сервер, ответ — потом; соединение — не дольше 4 с (`CONNECT_TIMEOUT`).
   Синхронные вызовы LiveKit SDK — только внутри `runtime.enter()` (команды Tauri без
   `async` идут на UI-потоке без tokio). Тесты с сервером — `#[ignore]`, нужен `pnpm livekit`; тесты приложения с ним — только `--test-threads=1`, у них одна комната (ADR-0053).
 - `apps/server` — окно сервера лагеря (Tauri, ADR-0023, `pnpm server:window`): `oc-server` в процессе,

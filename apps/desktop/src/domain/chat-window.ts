@@ -361,7 +361,7 @@ export class ChatController {
       campId: camp.id,
       campName: camp.name,
       selfId: camp.self.userId,
-      offline: camp.offline,
+      offline: live !== null && !live.online,
       silenced: false,
       chats: camp.channels.filter((c) => c.kind === "text"),
       activeId: null,
