@@ -1,6 +1,6 @@
 [package]
 name = "ourcamp-desktop"
-version = "0.1.6"
+version = "0.1.7"
 description = "OurCamp desktop client"
 edition.workspace = true
 rust-version.workspace = true
