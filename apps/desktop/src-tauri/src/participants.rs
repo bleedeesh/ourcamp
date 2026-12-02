@@ -1,10 +1,10 @@
 //! Forwards "who is in the channel" (ADR-0011) and how the connection is (ADR-0030) to
 //! the UI.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::audio::engine::{Engine, Participants};
 use crate::voice::room::{Ended, Link, LinkQuality};
@@ -90,12 +90,54 @@ impl From<Participants> for ParticipantsDto {
     }
 }
 
+/// The last of each, for a window that opens after it was sent: the overlay (ADR-0101).
+#[derive(Default)]
+pub struct Heard {
+    participants: Mutex<Option<ParticipantsDto>>,
+    link: Mutex<Option<LinkDto>>,
+}
+
+/// What [`Heard`] holds now.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct HeardNow {
+    participants: Option<ParticipantsDto>,
+    link: Option<LinkDto>,
+}
+
+impl Heard {
+    #[must_use]
+    pub fn now(&self) -> HeardNow {
+        HeardNow {
+            participants: self
+                .participants
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
+            link: self
+                .link
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
+        }
+    }
+}
+
+fn keep<T>(slot: &Mutex<Option<T>>, value: T) {
+    *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(value);
+}
+
 /// Sends participant updates and server-side disconnects from `engine` to the webview.
 pub fn forward(app: AppHandle, engine: &Engine) {
+    let heard = Arc::new(Heard::default());
+    app.manage(Arc::clone(&heard));
     let for_disconnects = app.clone();
     let for_link = app.clone();
+    let heard_link = Arc::clone(&heard);
     engine.set_link_listener(Arc::new(move |link| {
-        if let Err(e) = for_link.emit(LINK_EVENT, LinkDto::from(link)) {
+        let link = LinkDto::from(link);
+        keep(&heard_link.link, link.clone());
+        if let Err(e) = for_link.emit(LINK_EVENT, link) {
             eprintln!("[ourcamp] link event: {e}");
         }
     }));
@@ -106,7 +148,9 @@ pub fn forward(app: AppHandle, engine: &Engine) {
         }
     }));
     engine.set_participants_listener(Arc::new(move |participants| {
-        if let Err(e) = app.emit(PARTICIPANTS_EVENT, ParticipantsDto::from(participants)) {
+        let participants = ParticipantsDto::from(participants);
+        keep(&heard.participants, participants.clone());
+        if let Err(e) = app.emit(PARTICIPANTS_EVENT, participants) {
             eprintln!("[ourcamp] participants event: {e}");
         }
     }));
@@ -114,5 +158,7 @@ pub fn forward(app: AppHandle, engine: &Engine) {
         if let Err(e) = for_disconnects.emit(DISCONNECTED_EVENT, EndedDto::from(ended)) {
             eprintln!("[ourcamp] disconnected event: {e}");
         }
+        // Out of the channel: the overlay goes (ADR-0101).
+        crate::overlay::sync_later(&for_disconnects);
     }));
 }

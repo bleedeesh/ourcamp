@@ -9,6 +9,7 @@ mod commands;
 mod deep_link;
 mod levels;
 mod open_link;
+mod overlay;
 mod participants;
 mod stream;
 mod updates;
@@ -199,6 +200,9 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::profile_set_avatar,
         updates::update_status,
         updates::update_install,
+        overlay::overlay_now,
+        overlay::overlay_prefs,
+        overlay::overlay_set,
     ]
 }
 
@@ -242,6 +246,7 @@ pub fn run() {
                 }
                 hold_profile(app, dir);
             }
+            app.manage(overlay::Overlay::load(dir.as_ref().ok().cloned()));
             let camps: CampsState = dir
                 .and_then(|dir| Camps::load(&dir).map_err(|e| e.to_string()))
                 .map(Arc::new)
@@ -256,6 +261,7 @@ pub fn run() {
             if let Some(engine) = for_levels {
                 participants::forward(app.handle().clone(), &engine);
                 forward_sound(app.handle().clone(), &engine);
+                overlay::spawn_counter(app.handle().clone(), engine.clone());
                 levels::spawn(app.handle().clone(), engine);
             }
             let updates = updates::start(app);

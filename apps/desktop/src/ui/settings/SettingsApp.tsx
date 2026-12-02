@@ -13,13 +13,16 @@ import { isTauri } from "../../engine/tauri-engine.ts";
 import { TauriSoundApi } from "../../engine/tauri-sound-api.ts";
 import { AvatarPicker } from "../AvatarPicker.tsx";
 import { NotificationsTab } from "./NotificationsTab.tsx";
+import { OverlayTab } from "./OverlayTab.tsx";
+import { DemoOverlayApi, TauriOverlayApi, type OverlayApi } from "../../engine/overlay-api.ts";
 import { SoundTab } from "./SoundTab.tsx";
 
-type Tab = "sound" | "notifications" | "profile";
+type Tab = "sound" | "notifications" | "overlay" | "profile";
 
 const TABS: readonly { readonly id: Tab; readonly title: string; readonly icon: IconName }[] = [
   { id: "sound", title: "Звук", icon: "headphones" },
   { id: "notifications", title: "Уведомления", icon: "bell" },
+  { id: "overlay", title: "Оверлей", icon: "screen" },
   { id: "profile", title: "Профиль", icon: "user" },
 ];
 
@@ -108,6 +111,7 @@ function ProfileTab({ api }: { api: CampApi }) {
 export function SettingsApp() {
   const api = useMemo<CampApi>(() => (isTauri() ? new TauriCampApi() : new DemoCampApi()), []);
   const sound = useMemo<SoundApi>(() => (isTauri() ? new TauriSoundApi() : new DemoSoundApi()), []);
+  const overlay = useMemo<OverlayApi>(() => (isTauri() ? new TauriOverlayApi() : new DemoOverlayApi()), []);
   const [tab, setTab] = useState<Tab>("sound");
 
   const minimize = () => {
@@ -154,6 +158,7 @@ export function SettingsApp() {
           {tab === "profile" && <ProfileTab api={api} />}
           {tab === "sound" && <SoundTab api={sound} />}
           {tab === "notifications" && <NotificationsTab api={sound} />}
+          {tab === "overlay" && <OverlayTab api={overlay} />}
         </main>
       </div>
     </div>

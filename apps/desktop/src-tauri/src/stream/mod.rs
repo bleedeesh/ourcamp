@@ -236,6 +236,30 @@ pub struct OwnStream {
 #[cfg(not(windows))]
 pub use other::{list_sources, sound_available, ScreenStream, Viewer};
 
+/// What your stream sends, counted as it goes, for the overlay (ADR-0101): the pictures sent
+/// and the height of the last one. Read once a second; atomics, as the stream's thread writes.
+#[derive(Debug, Default)]
+pub struct Sending {
+    frames: std::sync::atomic::AtomicU32,
+    height: std::sync::atomic::AtomicU32,
+}
+
+impl Sending {
+    /// One more picture went out, this high.
+    pub fn sent(&self, height: u32) {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.frames.fetch_add(1, Relaxed);
+        self.height.store(height, Relaxed);
+    }
+
+    /// Pictures sent so far (wraps; take differences with `wrapping_sub`), and the last one's height.
+    #[must_use]
+    pub fn now(&self) -> (u32, u32) {
+        use std::sync::atomic::Ordering::Relaxed;
+        (self.frames.load(Relaxed), self.height.load(Relaxed))
+    }
+}
+
 /// What the panel of the viewer's window shows.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -303,6 +327,11 @@ mod other {
         pub fn sound_problem(&self) -> Option<String> {
             let Self = self;
             None
+        }
+
+        pub fn sending(&self) -> Arc<super::Sending> {
+            let Self = self;
+            Arc::default()
         }
 
         #[allow(clippy::unused_async, reason = "the same signature as on Windows")]

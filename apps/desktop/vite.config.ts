@@ -28,7 +28,8 @@ export default defineConfig({
     // WebView2 (Windows) and WKWebView (macOS 13+) both handle modern syntax.
     target: "es2022",
     sourcemap: Boolean(process.env.TAURI_ENV_DEBUG),
-    // The main window, the chat (ADR-0046), the viewer of a stream (ADR-0053) and the start of one (ADR-0054).
+    // The main window, the chat (ADR-0046), the viewer of a stream (ADR-0053), the start of one (ADR-0054),
+    // the settings (ADR-0057) and the overlay (ADR-0101).
     rollupOptions: {
       input: {
         main: fileURLToPath(new URL("index.html", import.meta.url)),
@@ -36,6 +37,7 @@ export default defineConfig({
         stream: fileURLToPath(new URL("stream.html", import.meta.url)),
         "stream-start": fileURLToPath(new URL("stream-start.html", import.meta.url)),
         settings: fileURLToPath(new URL("settings.html", import.meta.url)),
+        overlay: fileURLToPath(new URL("overlay.html", import.meta.url)),
       },
     },
   },

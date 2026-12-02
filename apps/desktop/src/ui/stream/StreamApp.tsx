@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Icon } from "@ourcamp/ui/Icon.tsx";
@@ -17,12 +17,13 @@ import {
   type ViewStatus,
 } from "../../domain/stream-view.ts";
 import { VOLUME_STEP } from "../../domain/volume.ts";
-import type { CampApi, CampState } from "../../engine/camp-api.ts";
+import type { CampApi } from "../../engine/camp-api.ts";
 import { DemoCampApi } from "../../engine/demo-camp-api.ts";
 import { TauriCampApi } from "../../engine/tauri-camp-api.ts";
 import { isTauri } from "../../engine/tauri-engine.ts";
 import { Avatar } from "../Avatar.tsx";
-import { AvatarSourceContext, type AvatarSource } from "../avatar-url.ts";
+import { AvatarSourceContext } from "../avatar-url.ts";
+import { useCampAvatars, useCampNow } from "../use-camp-now.ts";
 
 /** Must match `VIEW_EVENT` in `src-tauri/src/stream/view/mod.rs`. */
 const STREAM_VIEW_EVENT = "stream://view";
@@ -41,32 +42,11 @@ const DEMO_VIEW: StreamView = {
 
 const api: CampApi = isTauri() ? new TauriCampApi() : new DemoCampApi();
 
-/** The open camp and its latest snapshot, kept up by the camp's events. */
-function useCampNow(): { readonly id: string | null; readonly state: CampState | null } {
-  const [now, setNow] = useState<{ id: string | null; state: CampState | null }>({ id: null, state: null });
-  useEffect(() => {
-    let alive = true;
-    const stop = api.onLive((live) => setNow({ id: live.campId, state: live.state }));
-    void api.chatContext().then((context) => {
-      if (alive && context) setNow({ id: context.camp.id, state: context.live?.state ?? null });
-    });
-    return () => {
-      alive = false;
-      stop();
-    };
-  }, []);
-  return now;
-}
-
 /** The viewer's window (M6 step 3, ADR-0053): the mockup's screen 12. */
 export function StreamApp() {
   const [view, setView] = useState<StreamView | null>(isTauri() ? null : DEMO_VIEW);
-  const camp = useCampNow();
-  const campId = camp.id;
-  const avatars = useMemo<AvatarSource | null>(
-    () => (campId === null ? null : (userId, hash) => api.avatar(campId, userId, hash)),
-    [campId],
-  );
+  const camp = useCampNow(api);
+  const avatars = useCampAvatars(api, camp.id);
   const [seen, setSeen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [volume, setVolume] = useState(() => readStreamVolume(window.localStorage));

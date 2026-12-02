@@ -42,7 +42,7 @@ use super::pace::Pace;
 use super::sound::{Com, StreamSound};
 use super::wgc::{screen_monitor, Picture, Target, WindowCapture};
 use super::{
-    bitrate, bitrate_override, light_bitrate, light_quality, SourceKind, StreamQuality,
+    bitrate, bitrate_override, light_bitrate, light_quality, Sending, SourceKind, StreamQuality,
     StreamSource, ASK_LIGHT, FULL_TRACK, LIGHT_TRACK, STREAM_SOURCE,
 };
 use crate::voice::room::AbortOnDrop;
@@ -512,6 +512,7 @@ pub struct ScreenStream {
     ended: Option<oneshot::Receiver<()>>,
     sound: Option<StreamSound>,
     sound_problem: Option<String>,
+    sending: Arc<Sending>,
 }
 
 impl ScreenStream {
@@ -551,6 +552,11 @@ impl ScreenStream {
         self.sound_problem.clone()
     }
 
+    /// What the stream sends, counted as it goes (ADR-0101).
+    pub fn sending(&self) -> Arc<Sending> {
+        Arc::clone(&self.sending)
+    }
+
     async fn run(
         room: Arc<Room>,
         stun: Option<String>,
@@ -566,16 +572,18 @@ impl ScreenStream {
             steering: Arc::clone(&steering),
         });
         let video_began = Arc::new(Notify::new());
+        let sending = Arc::new(Sending::default());
         let (ready_tx, ready_rx) = oneshot::channel();
         let (ended_tx, ended) = oneshot::channel::<()>();
         let thread = std::thread::Builder::new()
             .name("oc-stream".into())
             .spawn({
-                let (stop, go, wanted, video_began) = (
+                let (stop, go, wanted, video_began, sending) = (
                     Arc::clone(&stop),
                     Arc::clone(&go),
                     Arc::clone(&wanted),
                     Arc::clone(&video_began),
+                    Arc::clone(&sending),
                 );
                 move || {
                     // Dropped when the thread ends, whatever ended it.
@@ -588,6 +596,7 @@ impl ScreenStream {
                         &go,
                         &wanted,
                         &video_began,
+                        &sending,
                         ready_tx,
                     );
                 }
@@ -652,6 +661,7 @@ impl ScreenStream {
             ended: Some(ended),
             sound: None,
             sound_problem: None,
+            sending,
         })
     }
 
@@ -927,6 +937,7 @@ fn stream_thread(
     go: &AtomicBool,
     wanted: &LightWanted,
     video_began: &Arc<Notify>,
+    sending: &Sending,
     ready: oneshot::Sender<Result<Ready, String>>,
 ) {
     let tick = Duration::from_secs_f64(1.0 / f64::from(quality.fps));
@@ -1018,6 +1029,7 @@ fn stream_thread(
         started,
         feed,
         video_began,
+        sending,
     );
     // The sender is gone with the feed, and that ends the thread.
     match light_worker {
@@ -1087,6 +1099,7 @@ fn pump(
     started: Instant,
     mut light: LightFeed<'_>,
     began: &Notify,
+    sending: &Sending,
 ) {
     let mut pace = Pace::new(quality.fps);
     let interval = pace.interval();
@@ -1163,6 +1176,7 @@ fn pump(
             return;
         }
         report.sent += 1;
+        sending.sent(encoding.height);
         if std::mem::take(&mut first) {
             began.notify_one();
         }

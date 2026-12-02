@@ -885,6 +885,24 @@ impl Engine {
         self.lock().synthetic.is_none()
     }
 
+    /// In a voice channel now: the overlay shows while you are (ADR-0101).
+    pub fn in_channel(&self) -> bool {
+        self.lock().session.is_some()
+    }
+
+    /// Your microphone is off, and all sound is off: the overlay's two icons (ADR-0101).
+    pub fn own_voice(&self) -> (bool, bool) {
+        let live = self.lock();
+        (live.mic_muted, live.deafened)
+    }
+
+    /// What your stream sends, while it goes (ADR-0101).
+    pub fn sending(&self) -> Option<Arc<crate::stream::Sending>> {
+        let live = self.lock();
+        let outgoing = live.session.as_ref()?.stream.as_ref()?;
+        Some(outgoing.stream.sending())
+    }
+
     /// Plays an event sound that comes from outside the voice room (a chat message,
     /// ADR-0099), if the user keeps it on.
     pub fn play_cue(&self, cue: Cue) {
