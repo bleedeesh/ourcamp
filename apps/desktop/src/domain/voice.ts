@@ -68,6 +68,7 @@ export class VoiceController {
   #unsubscribeDisconnected: (() => void) | null = null;
   #unsubscribeLink: (() => void) | null = null;
   #unsubscribeStream: (() => void) | null = null;
+  #unsubscribeMuteKey: (() => void) | null = null;
   /** Members whose saved volume the engine already has for the current channel. */
   #volumesSent = new Set<UserId>();
   readonly #wait: (ms: number) => Promise<void>;
@@ -116,6 +117,8 @@ export class VoiceController {
     this.#unsubscribeStream ??= this.#engine.onStream(({ live, note }) => {
       this.store.patch(note === null ? { streaming: live } : { streaming: live, error: note });
     });
+    // The key does what the button does (ADR-0105).
+    this.#unsubscribeMuteKey ??= this.#engine.onMuteKey(() => void this.toggleMic());
   }
 
   dispose(): void {
@@ -129,6 +132,8 @@ export class VoiceController {
     this.#unsubscribeLink = null;
     this.#unsubscribeStream?.();
     this.#unsubscribeStream = null;
+    this.#unsubscribeMuteKey?.();
+    this.#unsubscribeMuteKey = null;
   }
 
   /** Switches to another camp: leaves the current campfire first. */

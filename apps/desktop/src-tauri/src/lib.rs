@@ -40,6 +40,9 @@ const CAMP_CHAT_EVENT: &str = "camp://chat";
 /// The system's sound devices changed (ADR-0066). Must match `SOUND_EVENT` in
 /// `src/engine/tauri-sound-api.ts`.
 const SOUND_EVENT: &str = "sound://changed";
+/// The mute key was pressed (ADR-0105). Must match `MUTE_KEY_EVENT` in
+/// `src/engine/tauri-engine.ts`.
+const MUTE_KEY_EVENT: &str = "voice://mute-key";
 
 /// The main window's close button hides it into the tray: voice and the camp stay on, like
 /// in other voice apps; "Выйти" in the tray menu ends OurCamp (ADR-0031). The chat window
@@ -142,6 +145,15 @@ fn forward_sound(app: tauri::AppHandle, engine: &Engine) {
     }));
 }
 
+/// Tells the main window, which owns the state of the microphone, of a press of the mute key.
+fn forward_mute_key(app: tauri::AppHandle, engine: &Engine) {
+    engine.watch_mute_key(move || {
+        if let Err(e) = tauri::Emitter::emit(&app, MUTE_KEY_EVENT, ()) {
+            eprintln!("[ourcamp] mute key event: {e}");
+        }
+    });
+}
+
 /// Everything the pages may call.
 fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
@@ -159,6 +171,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::sound_set_mic_mode,
         commands::sound_set_threshold,
         commands::sound_set_talk_key,
+        commands::sound_set_mute_key,
         commands::sound_set_processing,
         commands::sound_set_cues,
         commands::sound_mic_check,
@@ -274,6 +287,7 @@ pub fn run() {
             if let Some(engine) = for_levels {
                 participants::forward(app.handle().clone(), &engine);
                 forward_sound(app.handle().clone(), &engine);
+                forward_mute_key(app.handle().clone(), &engine);
                 overlay::spawn_counter(app.handle().clone(), engine.clone());
                 levels::spawn(app.handle().clone(), engine);
             }

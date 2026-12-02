@@ -190,6 +190,15 @@ pub async fn sound_set_talk_key(
     engine(&state)?.set_talk_key(key).await
 }
 
+/// The key that turns the microphone off and on; none takes it away (ADR-0105).
+#[tauri::command]
+pub async fn sound_set_mute_key(
+    state: State<'_, EngineState>,
+    key: Option<crate::audio::hotkeys::Hotkey>,
+) -> Result<crate::audio::engine::SoundView, String> {
+    engine(&state)?.set_mute_key(key).await
+}
+
 /// The noise suppression and the echo cancellation.
 #[tauri::command]
 pub async fn sound_set_processing(

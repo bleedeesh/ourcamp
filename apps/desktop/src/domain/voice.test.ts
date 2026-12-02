@@ -95,6 +95,19 @@ test("deafen mutes the mic and undeafen restores the previous mic state", async 
   assert.ok(engine.calls.includes("deaf:true"));
 });
 
+test("the mute key does what the button does, until the controller is gone (ADR-0105)", async () => {
+  const { engine, voice } = setup();
+  engine.pressMuteKey();
+  assert.equal(voice.store.get().micMuted, true);
+  await Promise.resolve();
+  assert.ok(engine.calls.includes("mic:true"));
+  engine.pressMuteKey();
+  assert.equal(voice.store.get().micMuted, false);
+  voice.dispose();
+  engine.pressMuteKey();
+  assert.equal(voice.store.get().micMuted, false, "no one listens any more");
+});
+
 test("unmuting while deafened undeafens too", async () => {
   const { voice } = setup();
   await voice.toggleDeafen();

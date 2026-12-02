@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Select } from "@ourcamp/ui/Select.tsx";
 import {
+  clashes,
   deviceChoice,
   deviceOptions,
   deviceValue,
+  hotkeyFromMouse,
+  hotkeyFromPress,
   MAX_THRESHOLD_DB,
   meterPercent,
   MIN_THRESHOLD_DB,
@@ -11,7 +14,7 @@ import {
   talkKeyFromPress,
   thresholdLabel,
 } from "../../domain/sound.ts";
-import type { MicMode, SoundApi, SoundSettings, TalkKey } from "../../engine/sound-api.ts";
+import type { Hotkey, MicMode, SoundApi, SoundSettings, TalkKey } from "../../engine/sound-api.ts";
 import { tr } from "@ourcamp/ui/i18n.ts";
 
 /** How often the bar asks for the level: the rate levels go by everywhere (~20 Hz). */
@@ -20,16 +23,32 @@ const METER_EVERY_MS = 50;
 const voiceMode = (): { value: MicMode; label: string } => ({ value: "voice", label: tr("Голосом", "By voice") });
 const keyMode = (): { value: MicMode; label: string } => ({ value: "key", label: tr("Пока зажата клавиша", "While a key is held") });
 
+const talkFromKey = (e: KeyboardEvent) => talkKeyFromPress(e.code, e.keyCode);
+const talkFromMouse = (e: MouseEvent) => talkKeyFromMouse(e.button);
+const muteFromKey = (e: KeyboardEvent) => hotkeyFromPress(e.code, e.keyCode, { ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
+const muteFromMouse = (e: MouseEvent) => hotkeyFromMouse(e.button, { ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
+
 /**
- * The key that opens the microphone: the next key or side mouse button pressed becomes it,
- * Esc changes nothing. Nothing else about the keyboard is looked at (ADR-0069).
+ * Takes the next key or side mouse button pressed as the choice; Esc changes nothing. Only
+ * while waiting does it look at the keyboard (ADR-0069). A press that does not qualify, such
+ * as Ctrl on its way to Ctrl+M, leaves it waiting.
  */
-function TalkKeyPicker({ value, onPick }: { value: TalkKey | null; onPick: (key: TalkKey) => void }) {
+function KeyPicker<T extends { readonly label: string }>({
+  value,
+  fromKey,
+  fromMouse,
+  onPick,
+}: {
+  value: T | null;
+  fromKey: (e: KeyboardEvent) => T | null;
+  fromMouse: (e: MouseEvent) => T | null;
+  onPick: (key: T) => void;
+}) {
   const [waiting, setWaiting] = useState(false);
 
   useEffect(() => {
     if (!waiting) return undefined;
-    const pick = (key: TalkKey | null) => {
+    const pick = (key: T | null) => {
       if (key === null) return;
       setWaiting(false);
       onPick(key);
@@ -37,10 +56,10 @@ function TalkKeyPicker({ value, onPick }: { value: TalkKey | null; onPick: (key:
     const onKey = (e: KeyboardEvent) => {
       e.preventDefault();
       if (e.code === "Escape") setWaiting(false);
-      else pick(talkKeyFromPress(e.code, e.keyCode));
+      else pick(fromKey(e));
     };
     const onMouse = (e: MouseEvent) => {
-      const key = talkKeyFromMouse(e.button);
+      const key = fromMouse(e);
       if (key !== null) e.preventDefault();
       pick(key);
     };
@@ -50,7 +69,7 @@ function TalkKeyPicker({ value, onPick }: { value: TalkKey | null; onPick: (key:
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("mousedown", onMouse, true);
     };
-  }, [waiting, onPick]);
+  }, [waiting, fromKey, fromMouse, onPick]);
 
   return (
     <button type="button" className="wide-button talk-key" data-waiting={waiting || undefined} onClick={() => setWaiting(!waiting)}>
@@ -124,11 +143,25 @@ export function SoundTab({ api }: { api: SoundApi }) {
     }
   };
 
+  // Both keys are read on their own, so one press would do both jobs.
+  const taken = (label: string) => setProblem(tr(`${label} уже занята`, `${label} is already taken`));
+
   const pickKey = useCallback(
     (key: TalkKey) => {
+      if (sound?.muteKey != null && clashes(sound.muteKey, key)) return taken(key.label);
+      setProblem(null);
       api.setTalkKey(key).then(setSound, (e: unknown) => setProblem(message(e)));
     },
-    [api],
+    [api, sound],
+  );
+
+  const pickMuteKey = useCallback(
+    (key: Hotkey | null) => {
+      if (key !== null && clashes(key, sound?.talkKey ?? null)) return taken(key.label);
+      setProblem(null);
+      api.setMuteKey(key).then(setSound, (e: unknown) => setProblem(message(e)));
+    },
+    [api, sound],
   );
 
   const byKey = sound?.talkKeyWorks === true && sound.micMode === "key";
@@ -221,7 +254,7 @@ export function SoundTab({ api }: { api: SoundApi }) {
           ) : (
             <>
               <span className="field__label">{tr("Клавиша", "Key")}</span>
-              <TalkKeyPicker value={sound.talkKey} onPick={pickKey} />
+              <KeyPicker value={sound.talkKey} fromKey={talkFromKey} fromMouse={talkFromMouse} onPick={pickKey} />
               <p className="settings-section__note">
                 {sound.talkKey === null
                   ? tr("Пока клавиша не назначена, микрофон не включится.", "Until a key is assigned, the mic won’t turn on.")
@@ -229,6 +262,25 @@ export function SoundTab({ api }: { api: SoundApi }) {
                       "Голос идёт в канал, пока клавиша зажата, даже если окно свёрнуто. В других программах она работает как обычно.",
                       "Your voice goes to the channel while the key is held, even with the window minimized. In other programs it works as usual.",
                     )}
+              </p>
+            </>
+          )}
+          {sound.talkKeyWorks && (
+            <>
+              <span className="field__label">{tr("Выключить и включить микрофон", "Mute and unmute the mic")}</span>
+              <div className="settings-key">
+                <KeyPicker value={sound.muteKey} fromKey={muteFromKey} fromMouse={muteFromMouse} onPick={pickMuteKey} />
+                {sound.muteKey !== null && (
+                  <button type="button" className="wide-button talk-key settings-key__clear" onClick={() => pickMuteKey(null)}>
+                    {tr("Убрать", "Clear")}
+                  </button>
+                )}
+              </div>
+              <p className="settings-section__note">
+                {tr(
+                  "Необязательно. Работает, даже если окно свёрнуто. Подойдут F-клавиши, боковые кнопки мыши и сочетания с Ctrl, Shift или Alt: одна буква мешала бы печатать.",
+                  "Optional. Works even with the window minimized. F-keys, side mouse buttons and combinations with Ctrl, Shift or Alt will do: a single letter would get in the way of typing.",
+                )}
               </p>
             </>
           )}

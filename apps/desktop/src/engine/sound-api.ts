@@ -8,6 +8,16 @@ export interface TalkKey {
   readonly label: string;
 }
 
+/** A key with its modifiers (`Hotkey` in `src-tauri/src/audio/hotkeys.rs`, ADR-0105). */
+export interface Hotkey {
+  /** Windows virtual-key code. */
+  readonly code: number;
+  readonly ctrl: boolean;
+  readonly shift: boolean;
+  readonly alt: boolean;
+  readonly label: string;
+}
+
 /** Which event sounds are on (`CuePrefs` in `src-tauri/src/audio/devices.rs`). */
 export interface CueSettings {
   readonly micOff: boolean;
@@ -35,6 +45,8 @@ export interface SoundSettings {
   /** Where the voice opens the microphone, dBFS. */
   readonly voiceThreshold: number;
   readonly talkKey: TalkKey | null;
+  /** Turns the microphone off and on from any app; `null` until assigned (ADR-0105). */
+  readonly muteKey: Hotkey | null;
   /** A key can be read on this system (ADR-0069). */
   readonly talkKeyWorks: boolean;
   readonly noiseSuppression: boolean;
@@ -60,6 +72,8 @@ export interface SoundApi {
   /** `save`: the hand is off the slider, keep the value. */
   setThreshold(db: number, save: boolean): Promise<void>;
   setTalkKey(key: TalkKey | null): Promise<SoundSettings>;
+  /** `null` takes the key away (ADR-0105). */
+  setMuteKey(key: Hotkey | null): Promise<SoundSettings>;
   setProcessing(noiseSuppression: boolean, echoCancellation: boolean): Promise<SoundSettings>;
   /** One just turned on plays, to show what it is (ADR-0075). */
   setCues(cues: CueSettings): Promise<SoundSettings>;

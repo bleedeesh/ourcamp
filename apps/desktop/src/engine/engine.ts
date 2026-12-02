@@ -96,4 +96,6 @@ export interface VoiceEngine {
   onLink(listener: (link: LinkStatus) => void): () => void;
   /** Your own stream started or stopped, by whatever cause. Returns an unsubscribe function. */
   onStream(listener: (stream: OwnStream) => void): () => void;
+  /** The mute key was pressed, whichever window has the focus (ADR-0105). Returns an unsubscribe function. */
+  onMuteKey(listener: () => void): () => void;
 }

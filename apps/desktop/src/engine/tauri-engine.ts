@@ -21,6 +21,8 @@ const DISCONNECTED_EVENT = "voice://disconnected";
 const LINK_EVENT = "voice://link";
 /** Event emitted by `src-tauri/src/participants.rs`: your own stream (ADR-0054). */
 const STREAM_EVENT = "voice://stream";
+/** Event emitted by `src-tauri/src/lib.rs` (`MUTE_KEY_EVENT`): the mute key was pressed (ADR-0105). */
+const MUTE_KEY_EVENT = "voice://mute-key";
 
 /**
  * Talks to the Rust media engine. Command names and argument shapes must match
@@ -81,6 +83,10 @@ export class TauriEngine implements VoiceEngine {
 
   onStream(listener: (stream: OwnStream) => void): () => void {
     return subscribe<OwnStream>(STREAM_EVENT, listener);
+  }
+
+  onMuteKey(listener: () => void): () => void {
+    return subscribe<null>(MUTE_KEY_EVENT, () => listener());
   }
 }
 
