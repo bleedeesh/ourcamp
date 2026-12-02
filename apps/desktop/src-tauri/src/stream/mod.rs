@@ -32,6 +32,11 @@ pub use sound::available as sound_available;
 #[cfg(windows)]
 pub use view::Viewer;
 
+/// A member's attribute saying whose stream they watch (ADR-0053). The streamer connects to
+/// whoever names them; everyone reads it to count viewers, and the streamer hears who comes
+/// and goes (ADR-0099).
+pub const WATCHING: &str = "oc.watching";
+
 /// What can be streamed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

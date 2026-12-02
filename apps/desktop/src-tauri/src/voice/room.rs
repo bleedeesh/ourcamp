@@ -25,7 +25,7 @@ use oc_audio::pcm::i16_to_f32;
 use tauri::async_runtime::JoinHandle;
 
 use super::cues::RoomCues;
-use crate::stream::LIGHT_TRACK;
+use crate::stream::{LIGHT_TRACK, WATCHING};
 
 /// Opus target for voice: 64 kbit/s VBR, mono (ADR-0008).
 const VOICE_BITRATE: u64 = 64_000;
@@ -555,6 +555,27 @@ fn follow_cues(room: &Room, event: &RoomEvent, cues: &mut RoomCues, host: &dyn R
         // and its sound is the same stream.
         RoomEvent::TrackPublished { publication, .. } if publication.name() == LIGHT_TRACK => {
             cues.stream_started()
+        }
+        RoomEvent::TrackUnpublished { publication, .. } if publication.name() == LIGHT_TRACK => {
+            cues.stream_stopped(Instant::now());
+            None
+        }
+        // Who comes to watch our stream, and who goes (ADR-0099).
+        RoomEvent::ParticipantAttributesChanged {
+            participant: Participant::Remote(viewer),
+            ..
+        } => {
+            let me = room.local_participant();
+            let watches_us = viewer
+                .attributes()
+                .get(WATCHING)
+                .is_some_and(|whom| whom.as_str() == me.identity().as_str());
+            // We stream while our light layer is in the room (ADR-0081).
+            let live = me
+                .track_publications()
+                .values()
+                .any(|t| t.name() == LIGHT_TRACK);
+            cues.watching(viewer.identity().to_string(), watches_us, live)
         }
         RoomEvent::ParticipantConnected(participant) => {
             cues.joined(participant.identity().to_string())

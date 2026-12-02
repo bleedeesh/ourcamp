@@ -1,4 +1,5 @@
-//! Short sounds of what happens in a channel (ADR-0075): a dry wooden knock, chosen by ear.
+//! Short sounds of what happens in a channel (ADR-0075, 0099): a soft, low, muffled tick,
+//! chosen by ear among a dozen others.
 //!
 //! They are computed, not recorded: nothing to ship or license, and the same sound at whatever
 //! rate the output device runs. Rendered once for each mixer, before it moves to the audio
@@ -20,46 +21,79 @@ pub enum Cue {
     Left,
     /// A stream began in your channel.
     StreamStarted,
+    /// A stream in your channel ended.
+    StreamStopped,
+    /// Someone began watching your stream.
+    ViewerJoined,
+    /// Someone stopped watching your stream.
+    ViewerLeft,
+    /// A message came into a chat of the camp.
+    ChatMessage,
 }
 
 impl Cue {
     /// Every sound, in the order of [`bank`].
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 9] = [
         Self::MicOff,
         Self::MicOn,
         Self::Joined,
         Self::Left,
         Self::StreamStarted,
+        Self::StreamStopped,
+        Self::ViewerJoined,
+        Self::ViewerLeft,
+        Self::ChatMessage,
     ];
 
-    /// The knocks: their pitch in semitones, the seconds between them, and how loud.
-    /// Rising means on or in, falling means off or out.
+    /// The ticks: their pitch in semitones, the seconds between them, and how loud.
+    /// Rising means on or in, falling means off or out; your own stream's viewers sound an
+    /// octave up, a chat message between the two.
     const fn score(self) -> Score {
         match self {
             Self::MicOff => Score {
                 steps: &[0.0, -4.0],
-                gap: 0.055,
+                gap: 0.086,
                 level: 0.75,
             },
             Self::MicOn => Score {
                 steps: &[-4.0, 0.0],
-                gap: 0.055,
+                gap: 0.086,
                 level: 0.75,
             },
             Self::Joined => Score {
                 steps: &[0.0, 7.0],
-                gap: 0.1,
+                gap: 0.135,
                 level: 1.0,
             },
             Self::Left => Score {
                 steps: &[7.0, 0.0],
-                gap: 0.11,
+                gap: 0.147,
                 level: 0.8,
             },
             Self::StreamStarted => Score {
                 steps: &[0.0, 4.0, 7.0, 11.0],
-                gap: 0.07,
+                gap: 0.104,
                 level: 1.0,
+            },
+            Self::StreamStopped => Score {
+                steps: &[11.0, 7.0, 4.0, 0.0],
+                gap: 0.104,
+                level: 0.8,
+            },
+            Self::ViewerJoined => Score {
+                steps: &[12.0, 16.0],
+                gap: 0.098,
+                level: 0.8,
+            },
+            Self::ViewerLeft => Score {
+                steps: &[16.0, 12.0],
+                gap: 0.098,
+                level: 0.7,
+            },
+            Self::ChatMessage => Score {
+                steps: &[7.0, 12.0],
+                gap: 0.092,
+                level: 0.8,
             },
         }
     }
@@ -71,19 +105,21 @@ struct Score {
     level: f64,
 }
 
-/// The lowest note, Hz.
-const ROOT: f64 = 311.13;
+/// The lowest note, Hz: B♭2, low and round.
+const ROOT: f64 = 116.54;
+/// How fast a tick dies away, seconds to 1/e.
+const DECAY: f64 = 0.0375;
+/// How long a tick takes to come in, seconds: soft, but still a tick.
+const ATTACK: f64 = 0.002;
+/// Each tick a little quieter than the one before.
+const STEP_DOWN: f64 = 0.08;
+/// Two gentle filters take the top off, Hz: muffled, as through cloth.
+const CUTOFFS: [f64; 2] = [2300.0, 4140.0];
 /// The loudest a sound gets at level 1: under a voice, not over it.
 const PEAK_DB: f64 = -12.0;
-/// How much room is added to the knock.
-const ROOM_MIX: f64 = 0.24;
-/// The top is taken off above this, Hz.
-const CUTOFF: f64 = 4500.0;
-/// What rings after the last knock, seconds. It closes to true zero: no click at the end.
-const TAIL: f64 = 0.35;
+/// What rings after the last tick, seconds. It closes to true zero: no click at the end.
+const TAIL: f64 = 0.3;
 const FADE: f64 = 0.05;
-/// Echoes of the room on each side, ms. They differ, which is what gives the width.
-const ROOM: [[f64; 4]; 2] = [[23.1, 29.7, 37.3, 41.9], [25.3, 31.1, 35.9, 44.3]];
 
 /// Every sound in [`Cue::ALL`] order, interleaved stereo at `rate`.
 #[must_use]
@@ -91,86 +127,45 @@ pub fn bank(rate: u32) -> Vec<Vec<f32>> {
     Cue::ALL.iter().map(|cue| render(*cue, rate)).collect()
 }
 
-/// One knock at `f` Hz, `t` seconds after it struck: the hollow of the wood, the sharper shell
-/// that dies sooner, and a tick of noise from the hit itself.
-fn knock(f: f64, t: f64, noise: &mut Noise) -> f64 {
-    let hollow = (TAU * f * t).sin() * (-t / 0.032).exp();
-    let shell = (TAU * f * 2.42 * t).sin() * 0.45 * (-t / 0.014).exp();
-    let tick = if t < 0.0015 { noise.next() * 0.25 } else { 0.0 };
-    hollow + shell + tick
-}
-
-/// Seeded: the same sound on every run.
-struct Noise(u32);
-
-impl Noise {
-    fn next(&mut self) -> f64 {
-        self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        f64::from(self.0) / 2_147_483_648.0 - 1.0
-    }
-}
-
-/// A small dark room: parallel echoes, each duller and quieter every time around.
-fn room(input: &[f64], delays_ms: &[f64; 4], rate: f64) -> Vec<f64> {
-    let mut out = vec![0.0; input.len()];
-    // 0.35 per sample at 48 kHz, the same darkness at any other rate.
-    let damping = 1.0 - 0.65_f64.powf(48_000.0 / rate);
-    for ms in delays_ms {
-        let feedback = 10_f64.powf(-3.0 * ms / 200.0);
-        let mut line = vec![0.0; ((ms * rate / 1000.0).round() as usize).max(1)];
-        let mut at = 0;
-        let mut damp = 0.0;
-        for (o, x) in out.iter_mut().zip(input) {
-            let y = line[at];
-            damp += damping * (y - damp);
-            line[at] = x + damp * feedback;
-            at = (at + 1) % line.len();
-            *o += y / delays_ms.len() as f64;
-        }
-    }
-    out
+/// One tick at `f` Hz, `t` seconds after it began: a pure tone that comes in over
+/// [`ATTACK`] and dies within a few of its own periods.
+fn tick(f: f64, t: f64) -> f64 {
+    (TAU * f * t).sin() * (-t / DECAY).exp() * (t / ATTACK).min(1.0)
 }
 
 fn render(cue: Cue, rate: u32) -> Vec<f32> {
     let score = cue.score();
     let rate = f64::from(rate);
-    let knocks = score.steps.len() - 1;
-    let length = ((score.gap * knocks as f64 + TAIL) * rate).ceil() as usize;
+    let ticks = score.steps.len() - 1;
+    let length = ((score.gap * ticks as f64 + TAIL) * rate).ceil() as usize;
 
-    let mut dry = vec![0.0; length];
-    let mut noise = Noise(12_345);
+    let mut sound = vec![0.0; length];
     for (index, step) in score.steps.iter().enumerate() {
         let f = ROOT * 2_f64.powf(step / 12.0);
+        let level = 1.0 - STEP_DOWN * index as f64;
         let start = (index as f64 * score.gap * rate).round() as usize;
-        for (i, sample) in dry[start..].iter_mut().enumerate() {
-            let t = i as f64 / rate;
-            *sample += knock(f, t, &mut noise) * (t / 0.0005).min(1.0);
+        for (i, sample) in sound[start..].iter_mut().enumerate() {
+            *sample += tick(f, i as f64 / rate) * level;
         }
     }
-    let lowpass = 1.0 - (-TAU * CUTOFF / rate).exp();
-    let mut low = 0.0;
-    for sample in &mut dry {
-        low += lowpass * (*sample - low);
-        *sample = low;
+    for cutoff in CUTOFFS {
+        let a = 1.0 - (-TAU * cutoff / rate).exp();
+        let mut low = 0.0;
+        for sample in &mut sound {
+            low += a * (*sample - low);
+            *sample = low;
+        }
     }
 
+    let peak = sound.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+    let gain = 10_f64.powf(PEAK_DB / 20.0) * score.level / peak;
     let fade = FADE * rate;
-    let target = 10_f64.powf(PEAK_DB / 20.0) * score.level;
     let mut stereo = vec![0.0; length * 2];
-    for (side, delays) in ROOM.iter().enumerate() {
-        let wet = room(&dry, delays, rate);
-        let mixed: Vec<f64> = dry
-            .iter()
-            .zip(&wet)
-            .map(|(d, w)| d + ROOM_MIX * w)
-            .collect();
-        // Each side reaches the same peak: the room never leans a sound to one ear.
-        let peak = mixed.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-        let gain = target / peak;
-        for (i, v) in mixed.iter().enumerate() {
-            let closing = ((length - 1 - i) as f64 / fade).min(1.0);
-            stereo[i * 2 + side] = (v * gain * closing) as f32;
-        }
+    for (i, v) in sound.iter().enumerate() {
+        let closing = ((length - 1 - i) as f64 / fade).min(1.0);
+        let out = (v * gain * closing) as f32;
+        stereo[i * 2] = out;
+        stereo[i * 2 + 1] = out;
     }
     stereo
 }
@@ -199,7 +194,7 @@ mod tests {
         for cue in Cue::ALL {
             let sound = render(cue, 48_000);
             let seconds = sound.len() as f32 / 2.0 / 48_000.0;
-            assert!(seconds < 0.6, "{cue:?} lasts {seconds} s");
+            assert!(seconds < 0.7, "{cue:?} lasts {seconds} s");
             let want = -12.0 + 20.0 * (cue.score().level as f32).log10();
             let peak = peak_db(&sound);
             assert!((peak - want).abs() < 0.1, "{cue:?} peaks at {peak} dB");
@@ -217,18 +212,30 @@ mod tests {
     }
 
     #[test]
-    fn both_ears_get_the_same_peak_but_not_the_same_sound() {
+    fn both_ears_hear_the_same() {
         for cue in Cue::ALL {
             let sound = render(cue, 48_000);
-            let (left, right): (Vec<f32>, Vec<f32>) = sound
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|&[l, r]| (l, r))
-                .unzip();
-            assert!((peak_db(&left) - peak_db(&right)).abs() < 0.01, "{cue:?}");
-            assert_ne!(left, right, "{cue:?}");
+            assert!(
+                sound
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .all(|&[l, r]| l.to_bits() == r.to_bits()),
+                "{cue:?}"
+            );
         }
+    }
+
+    #[test]
+    fn a_tick_is_low_and_muffled() {
+        // Almost nothing is left above 4 kHz: it is a soft tick, not a click.
+        let sound = render(Cue::ChatMessage, 48_000);
+        let mono: Vec<f64> = sound.iter().step_by(2).map(|&v| f64::from(v)).collect();
+        let energy = |samples: &[f64]| samples.iter().map(|v| v * v).sum::<f64>();
+        // A first difference boosts the top: its share of the whole says how bright it is.
+        let diff: Vec<f64> = mono.windows(2).map(|w| w[1] - w[0]).collect();
+        let brightness = energy(&diff) / energy(&mono);
+        assert!(brightness < 0.01, "{brightness}");
     }
 
     #[test]

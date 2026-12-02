@@ -885,6 +885,12 @@ impl Engine {
         self.lock().synthetic.is_none()
     }
 
+    /// Plays an event sound that comes from outside the voice room (a chat message,
+    /// ADR-0099), if the user keeps it on.
+    pub fn play_cue(&self, cue: Cue) {
+        self.lock().play(cue);
+    }
+
     /// Who the local user is in the open camp (levels and participant updates use it).
     pub fn set_self_id(&self, user_id: &str) {
         user_id.clone_into(&mut self.lock().self_id);
@@ -1122,10 +1128,12 @@ impl Engine {
         };
         if let Some(outgoing) = outgoing {
             outgoing.stream.stop().await;
-            self.lock().announce_stream(
+            let live = self.lock();
+            live.announce_stream(
                 false,
                 Some("Стрим остановился: окно закрыто или экран недоступен".to_owned()),
             );
+            live.play(Cue::StreamStopped);
         }
     }
 
@@ -1133,10 +1141,15 @@ impl Engine {
     pub async fn stop_stream(&self) {
         let _transition = self.transitions.lock().await;
         let outgoing = self.lock().session.as_mut().and_then(|s| s.stream.take());
+        let had = outgoing.is_some();
         if let Some(outgoing) = outgoing {
             outgoing.stream.stop().await;
         }
-        self.lock().announce_stream(false, None);
+        let live = self.lock();
+        live.announce_stream(false, None);
+        if had {
+            live.play(Cue::StreamStopped);
+        }
     }
 
     /// Opens someone's stream in the viewer's window; only one at a time, so a stream

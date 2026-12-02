@@ -8,6 +8,10 @@ const CUES: readonly { readonly id: keyof CueSettings; readonly name: string }[]
   { id: "joined", name: "Вход в канал" },
   { id: "left", name: "Выход из канала" },
   { id: "streamStarted", name: "Начало стрима" },
+  { id: "streamStopped", name: "Конец стрима" },
+  { id: "viewerJoined", name: "Зритель пришёл на ваш стрим" },
+  { id: "viewerLeft", name: "Зритель ушёл с вашего стрима" },
+  { id: "chatMessage", name: "Сообщение в чате" },
 ];
 
 function message(e: unknown): string {
