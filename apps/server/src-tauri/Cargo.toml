@@ -1,6 +1,6 @@
 [package]
 name = "ourcamp-server-app"
-version = "0.1.10"
+version = "0.1.11"
 description = "OurCamp Server window: the camp of oc-server with status, links and who is in (ADR-0023)"
 edition.workspace = true
 rust-version.workspace = true
