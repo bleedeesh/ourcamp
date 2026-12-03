@@ -61,12 +61,15 @@ Streaming works on Windows 10/11.
 
 1. **Download** the latest release:
    - `OurCamp-…-windows-x64.exe`: the app;
+   - `OurCamp-…-macos.dmg`: the app for Mac, voice and chat without streaming yet;
    - `OurCamp-Server-…-windows-x64.exe`: the server window for Windows;
    - `OurCamp-Server-…-linux-*.tar.gz`: a headless server for Linux (systemd).
 2. **One person hosts a server** (see below) and copies the friends link `ourcamp://…`.
 3. **Everyone else** clicks the link or pastes it into the app → picks a name → joins.
 
-The app runs on Windows 10/11. macOS is planned; the Linux server is ready, the Linux app is not yet released.
+The app runs on Windows 10/11 and macOS 11+ (Apple silicon and Intel). The Mac app is not signed by Apple yet: drag
+it into Applications, open it once, then **System Settings → Privacy & Security → Open Anyway**. The Linux server is
+ready, the Linux app is not yet released.
 
 ## Host a server
 

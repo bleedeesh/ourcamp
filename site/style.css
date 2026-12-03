@@ -24,6 +24,11 @@
   box-sizing: border-box;
 }
 
+/* `display: flex` and the like must not bring back what waits for a release (`data-needs`). */
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   background: var(--bg-1);

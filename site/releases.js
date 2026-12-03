@@ -6,6 +6,8 @@
 
 const KINDS = /** @type {const} */ ({
   app: /^OurCamp-(\d+\.\d+\.\d+)-windows-x64\.exe$/,
+  // One app for Apple silicon and Intel (ADR-0124).
+  appMac: /^OurCamp-(\d+\.\d+\.\d+)-macos\.dmg$/,
   serverWindows: /^OurCamp-Server-(\d+\.\d+\.\d+)-windows-x64\.exe$/,
   serverLinuxX64: /^OurCamp-Server-(\d+\.\d+\.\d+)-linux-x64\.tar\.gz$/,
   serverLinuxArm64: /^OurCamp-Server-(\d+\.\d+\.\d+)-linux-arm64\.tar\.gz$/,

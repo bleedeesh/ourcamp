@@ -25,12 +25,24 @@ export function releaseName(built: string, version: string): string | null {
   return null;
 }
 
-/** Which app a release file is, by the name `releaseName` gives it; `null` if neither. */
+/**
+ * The macOS client's files, named by `dev/pack-macos.ts` (ADR-0124): one build for Apple silicon
+ * and Intel. People download the `.dmg`; the app updates itself from the `.app.tar.gz`.
+ */
+export function macosNames(version: string): { dmg: string; update: string } {
+  return { dmg: `OurCamp-${version}-macos.dmg`, update: `OurCamp-${version}-macos.app.tar.gz` };
+}
+
+/** Which package of the list a release file is (`releaseName`, `macosNames`); `null` if none. */
 export function appOf(file: string, version: string): App | null {
   if (file === `OurCamp-${version}-windows-x64.exe`) return "desktop";
   if (file === `OurCamp-Server-${version}-windows-x64.exe`) return "server";
+  if (file === macosNames(version).update) return "desktop-macos";
   return null;
 }
+
+/** Every release carries all of them: a system left out would find no update and say so. */
+export const PACKAGES: readonly App[] = ["desktop", "desktop-macos", "server"];
 
 /** Writes `<folder>/latest.json` for `version` and checks it back; `builtIn` is the apps' public key. */
 export function signRelease(
@@ -45,8 +57,8 @@ export function signRelease(
     return app ? [{ app, file, bytes: readFileSync(join(folder, file)) }] : [];
   });
   const apps = installers.map((i) => i.app).sort();
-  if (apps.join() !== "desktop,server") {
-    throw new Error(`expected the client and the server installers of ${version} in ${folder}, found: ${apps.join() || "none"}`);
+  if (apps.join() !== PACKAGES.join()) {
+    throw new Error(`expected ${PACKAGES.join(", ")} of ${version} in ${folder}, found: ${apps.join() || "none"}`);
   }
   const privateKey = createPrivateKey(readFileSync(keyPath));
   if (publicKeyHex(privateKey) !== builtIn) throw new Error("OC_UPDATE_KEY is not the key in update-key.pub");
@@ -54,7 +66,7 @@ export function signRelease(
 
   // As the apps will: a signature that does not hold here would hold nowhere.
   const publicKey = createPublicKey(privateKey);
-  for (const app of ["desktop", "server"] as const) {
+  for (const app of PACKAGES) {
     const p = manifest.apps[app]!;
     const message = Buffer.from(signedMessage(app, version, p.size, p.sha256));
     if (!verify(null, message, publicKey, Buffer.from(p.signature, "hex"))) throw new Error(`${app}: signature does not hold`);

@@ -66,7 +66,12 @@ impl Release {
         }
     }
 
+    /// Looks for the Windows builds, as every release so far had them.
     fn updater(&self) -> Updater {
+        self.updater_on(Platform::Windows)
+    }
+
+    fn updater_on(&self, platform: Platform) -> Updater {
         Updater {
             web: Fetcher {
                 allowed: |ip| ip == IpAddr::from([127, 0, 0, 1]),
@@ -76,6 +81,7 @@ impl Release {
             key: self.key.public_key().as_ref().to_vec(),
             manifest: parse(&format!("http://127.0.0.1:{}/latest.json", self.port)).unwrap(),
             https_only: false,
+            platform,
         }
     }
 
@@ -86,8 +92,18 @@ impl Release {
             .insert(path.to_owned(), body.to_vec());
     }
 
-    /// Publishes `version` with `installer` for the desktop, signed as `signed_as`.
+    /// Publishes `version` with `installer` for the Windows desktop, signed as `signed_as`'s.
     fn publish(&self, version: &str, installer: &[u8], signed_as: App) {
+        self.publish_as(
+            version,
+            installer,
+            "desktop",
+            Platform::Windows.package(signed_as),
+        );
+    }
+
+    /// Publishes `installer` listed as package `listed` and signed as package `signed_as`.
+    fn publish_as(&self, version: &str, installer: &[u8], listed: &str, signed_as: &str) {
         self.put("/setup.exe", installer);
         let sha256 = hex(ring::digest::digest(&ring::digest::SHA256, installer).as_ref());
         let size = installer.len() as u64;
@@ -96,7 +112,7 @@ impl Release {
         let manifest = serde_json::json!({
             "version": version,
             "notes": "Что нового",
-            "apps": { "desktop": {
+            "apps": { listed: {
                 "url": format!("http://127.0.0.1:{}/setup.exe", self.port),
                 "size": size,
                 "sha256": sha256,
@@ -149,7 +165,7 @@ fn a_signature_made_by_the_release_script_holds() {
          66a2f6dac96a557775887b43785f0d0dfcb36ee6d7dba4991989a40702cd4f01",
     )
     .unwrap();
-    let message = signed_message(App::Desktop, Version(0, 2, 0), 1234, &"ab".repeat(32));
+    let message = signed_message("desktop", Version(0, 2, 0), 1234, &"ab".repeat(32));
     UnparsedPublicKey::new(&ED25519, &key)
         .verify(message.as_bytes(), &signature)
         .unwrap();
@@ -227,6 +243,53 @@ async fn a_list_not_signed_by_our_key_is_refused() {
         stranger.check(App::Desktop, CURRENT).await,
         Err(UpdateError::Signature)
     ));
+}
+
+#[test]
+fn each_system_has_its_own_packages() {
+    let names = [
+        Platform::Windows.package(App::Desktop),
+        Platform::Windows.package(App::Server),
+        Platform::MacOs.package(App::Desktop),
+        Platform::MacOs.package(App::Server),
+    ];
+    assert_eq!(
+        names,
+        ["desktop", "server", "desktop-macos", "server-macos"],
+        "Windows keeps the names its apps already look for"
+    );
+}
+
+#[tokio::test]
+async fn macos_takes_its_own_build_and_no_other_systems() {
+    let release = Release::new().await;
+    let mac = release.updater_on(Platform::MacOs);
+
+    release.publish_as("0.2.0", INSTALLER, "desktop-macos", "desktop-macos");
+    let update = mac.check(App::Desktop, CURRENT).await.unwrap().unwrap();
+    let dir = std::env::temp_dir().join(format!("oc-update-mac-{}", std::process::id()));
+    let path = mac.download(&update, &dir, |_, _| {}).await.unwrap();
+    assert_eq!(
+        path.file_name().unwrap(),
+        "ourcamp-desktop-macos-0.2.0.app.tar.gz"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+    assert!(
+        matches!(
+            release.updater().check(App::Desktop, CURRENT).await,
+            Err(UpdateError::Manifest(_))
+        ),
+        "Windows does not take the macOS build"
+    );
+
+    release.publish_as("0.2.0", INSTALLER, "desktop-macos", "desktop");
+    assert!(
+        matches!(
+            mac.check(App::Desktop, CURRENT).await,
+            Err(UpdateError::Signature)
+        ),
+        "the Windows installer listed as the macOS build"
+    );
 }
 
 #[tokio::test]

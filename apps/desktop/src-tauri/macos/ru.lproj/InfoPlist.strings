@@ -1,0 +1,2 @@
+/* Russian texts of Info.plist (ADR-0124). */
+"NSMicrophoneUsageDescription" = "OurCamp передаёт ваш голос в канал, где вы сейчас.";

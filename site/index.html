@@ -208,6 +208,10 @@ sudo ourcamp status   <span class="c"># the friends link</span></code></pre>
               <div><strong>OurCamp</strong><br /><span>The app · Windows 10/11, x64</span></div>
               <span class="size" data-size="app"></span>
             </a>
+            <a class="file" data-download="appMac" data-needs="appMac" hidden href="https://github.com/bleedeesh/ourcamp/releases/latest">
+              <div><strong>OurCamp for Mac</strong><br /><span>The app · macOS 11+, Apple silicon and Intel · no streaming yet</span></div>
+              <span class="size" data-size="appMac"></span>
+            </a>
             <a class="file" data-download="serverWindows" href="https://github.com/bleedeesh/ourcamp/releases/latest">
               <div><strong>OurCamp Server</strong><br /><span>Server with a window · Windows 10/11, x64</span></div>
               <span class="size" data-size="serverWindows"></span>
@@ -256,9 +260,21 @@ sudo ourcamp status   <span class="c"># the friends link</span></code></pre>
               runs the server could listen and watch. Join servers of people you trust, or host your own.
             </p>
           </details>
+          <details data-needs="appMac" hidden>
+            <summary>macOS says it can’t open OurCamp</summary>
+            <p>
+              The Mac app is not signed with a paid Apple certificate yet. Drag OurCamp into <kbd>Applications</kbd>, open
+              it once, then go to <kbd>System Settings</kbd> → <kbd>Privacy &amp; Security</kbd> → <kbd>Open Anyway</kbd>.
+              Open it from Applications afterwards too: only there can it update itself. Voice and chat work; streaming
+              on a Mac is not there yet.
+            </p>
+          </details>
           <details>
             <summary>macOS or the Linux app?</summary>
-            <p>Not yet. The app is Windows-only for now; macOS is planned. The server already runs on Linux.</p>
+            <p>
+              The Mac app is on its way, with voice and chat but without streaming at first. The Linux app is not released
+              yet; the server already runs on Linux.
+            </p>
           </details>
         </section>
       </main>

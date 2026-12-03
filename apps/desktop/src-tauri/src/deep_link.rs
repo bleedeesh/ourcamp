@@ -1,10 +1,10 @@
 //! `ourcamp://` links from outside the app (ADR-0078). The system starts the app with the link
 //! as an argument; a running copy gets a second launch's arguments from `single-instance`.
+//! macOS hands them to the running app in `RunEvent::Opened` instead, the first launch's
+//! included; the scheme is declared in `Info.plist` (ADR-0124).
 //!
 //! The link is only kept until the window takes it, and the window only fills in the join
 //! form: a link on a web page can bring the app forward, but joining takes a press.
-//!
-//! macOS hands links over in `RunEvent::Opened` instead: arrives in M8 step 5.
 
 use std::sync::{Mutex, PoisonError};
 

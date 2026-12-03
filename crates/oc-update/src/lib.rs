@@ -3,6 +3,7 @@
 //! ```text
 //! GitHub Releases ── latest.json ──► check: newer? signed by our key? ──► "Доступна версия"
 //!                ── setup.exe ─────► download: its size and SHA-256 as signed ──► NSIS /P /UPDATE /R
+//!                ── .app.tar.gz ───► (macOS) the same checks ──► takes the running app's place
 //! ```
 //!
 //! The list says, for each app, where its installer is, its size and its SHA-256, and signs
@@ -21,6 +22,7 @@ use ring::signature::{UnparsedPublicKey, ED25519};
 use serde::Deserialize;
 use tokio::io::AsyncWriteExt;
 
+mod macos;
 mod service;
 
 pub use service::{Offer, Service, Status};
@@ -60,6 +62,44 @@ impl App {
     }
 }
 
+/// Which build of the apps a release carries for a system, and how it is put in place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+    /// An NSIS installer.
+    Windows,
+    /// The app itself, `OurCamp.app` packed with tar (ADR-0124).
+    MacOs,
+}
+
+impl Platform {
+    /// The system this is built for; anything but macOS looks for the Windows builds, as
+    /// before there were others.
+    pub const CURRENT: Self = if cfg!(target_os = "macos") {
+        Self::MacOs
+    } else {
+        Self::Windows
+    };
+
+    /// The package's name in the list and in the signed message: one system's build cannot be
+    /// passed off as another's. Windows keeps the bare names it had from the start.
+    #[must_use]
+    pub const fn package(self, app: App) -> &'static str {
+        match (self, app) {
+            (Self::Windows, App::Desktop) => "desktop",
+            (Self::Windows, App::Server) => "server",
+            (Self::MacOs, App::Desktop) => "desktop-macos",
+            (Self::MacOs, App::Server) => "server-macos",
+        }
+    }
+
+    fn file_name(self, package: &str, version: Version) -> String {
+        match self {
+            Self::Windows => format!("ourcamp-{package}-{version}-setup.exe"),
+            Self::MacOs => format!("ourcamp-{package}-{version}.app.tar.gz"),
+        }
+    }
+}
+
 /// `major.minor.patch`, as in `tauri.conf.json`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version(pub u32, pub u32, pub u32);
@@ -83,14 +123,12 @@ impl fmt::Display for Version {
     }
 }
 
-/// What the key signs for one installer. The app and the version are in it, so a signed
-/// installer cannot be passed off as the other app's or as another version.
+/// What the key signs for one installer. The package ([`Platform::package`]) and the version
+/// are in it, so a signed installer cannot be passed off as the other app's, another system's
+/// or another version.
 #[must_use]
-pub fn signed_message(app: App, version: Version, size: u64, sha256: &str) -> String {
-    format!(
-        "ourcamp-update/1\n{}\n{version}\n{size}\n{sha256}\n",
-        app.key()
-    )
+pub fn signed_message(package: &str, version: Version, size: u64, sha256: &str) -> String {
+    format!("ourcamp-update/1\n{package}\n{version}\n{size}\n{sha256}\n")
 }
 
 /// The list in a release.
@@ -116,7 +154,8 @@ struct Package {
 /// A newer version whose signature holds: only [`Updater::check`] makes one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Update {
-    app: App,
+    package: &'static str,
+    platform: Platform,
     version: Version,
     notes: String,
     url: Url,
@@ -210,6 +249,8 @@ pub struct Updater {
     manifest: Url,
     /// The list and the installers only over `https`; tests talk `http` to loopback.
     https_only: bool,
+    /// Whose builds to look for.
+    platform: Platform,
 }
 
 impl Updater {
@@ -222,6 +263,7 @@ impl Updater {
             key,
             manifest: parse(MANIFEST_URL).ok()?,
             https_only: true,
+            platform: Platform::CURRENT,
         })
     }
 
@@ -259,10 +301,12 @@ impl Updater {
         if version <= current {
             return Ok(None);
         }
-        let package = manifest.apps.get(app.key()).ok_or_else(|| {
-            UpdateError::Manifest(oc_i18n::trf!("нет «{}»", "no “{}”", app.key()))
-        })?;
-        self.verify(app, version, package)?;
+        let key = self.platform.package(app);
+        let package = manifest
+            .apps
+            .get(key)
+            .ok_or_else(|| UpdateError::Manifest(oc_i18n::trf!("нет «{}»", "no “{}”", key)))?;
+        self.verify(key, version, package)?;
         let url = parse(&package.url)
             .map_err(|_| UpdateError::Manifest(oc_i18n::tr!("адрес", "address").into()))?;
         if self.https_only && url.scheme() != "https" {
@@ -271,7 +315,8 @@ impl Updater {
             ));
         }
         Ok(Some(Update {
-            app,
+            package: key,
+            platform: self.platform,
             version,
             notes: manifest.notes,
             url,
@@ -280,7 +325,7 @@ impl Updater {
         }))
     }
 
-    fn verify(&self, app: App, version: Version, package: &Package) -> Result<(), UpdateError> {
+    fn verify(&self, key: &str, version: Version, package: &Package) -> Result<(), UpdateError> {
         let sha_ok = package.sha256.len() == 64
             && package
                 .sha256
@@ -292,7 +337,7 @@ impl Updater {
             ));
         }
         let signature = from_hex(&package.signature).ok_or(UpdateError::Signature)?;
-        let message = signed_message(app, version, package.size, &package.sha256);
+        let message = signed_message(key, version, package.size, &package.sha256);
         UnparsedPublicKey::new(&ED25519, &self.key)
             .verify(message.as_bytes(), &signature)
             .map_err(|_| UpdateError::Signature)
@@ -310,7 +355,7 @@ impl Updater {
         mut progress: impl FnMut(u64, u64) + Send,
     ) -> Result<PathBuf, UpdateError> {
         tokio::fs::create_dir_all(dir).await?;
-        let name = format!("ourcamp-{}-{}-setup.exe", update.app.key(), update.version);
+        let name = update.platform.file_name(update.package, update.version);
         let path = dir.join(&name);
         let part = dir.join(format!("{name}.part"));
         // Left by a try that was cut off.
@@ -378,13 +423,27 @@ impl Updater {
     }
 }
 
-/// Runs a checked installer the way Tauri's NSIS template knows for updates: its progress
-/// only (`/P`), over the installed copy (`/UPDATE`), the app started again after (`/R`). It
-/// closes the running app itself; the caller should exit first anyway.
+/// Puts a checked download in place; the caller exits at once after, and the new version
+/// starts by itself.
 ///
 /// # Errors
-/// The installer could not be started.
-pub fn install(installer: &Path) -> io::Result<()> {
+/// For the window, as text: the installer did not start, or the app could not be replaced.
+pub fn install(download: &Path, platform: Platform) -> Result<(), String> {
+    match platform {
+        Platform::Windows => run_nsis(download).map_err(|e| {
+            oc_i18n::trf!(
+                "Не удалось запустить установщик: {e}",
+                "Couldn’t start the installer: {e}"
+            )
+        }),
+        Platform::MacOs => macos::install(download),
+    }
+}
+
+/// Runs an installer the way Tauri's NSIS template knows for updates: its progress only
+/// (`/P`), over the installed copy (`/UPDATE`), the app started again after (`/R`). It closes
+/// the running app itself; the caller should exit first anyway.
+fn run_nsis(installer: &Path) -> io::Result<()> {
     std::process::Command::new(installer)
         .args(["/P", "/UPDATE", "/R"])
         .spawn()

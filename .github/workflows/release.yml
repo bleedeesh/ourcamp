@@ -1,8 +1,8 @@
 name: Release
 
 # A tag `v<major>.<minor>.<patch>` builds everything a release carries and leaves it as a DRAFT
-# (ADR-0083): the Windows installers with the signed latest.json (ADR-0082) and the Linux server
-# archives (ADR-0043). Nobody is updated until the draft is published by hand: GitHub's
+# (ADR-0083): the Windows installers and the macOS client (ADR-0124) with the signed latest.json
+# (ADR-0082), and the Linux server archives (ADR-0043). Nobody is updated until the draft is published by hand: GitHub's
 # `releases/latest` skips drafts.
 #
 # Who can release, and how the key is kept (ADR-0084):
@@ -89,6 +89,36 @@ jobs:
           path: target/pack/*-windows-x64.exe
           if-no-files-found: error
 
+  macos:
+    name: macOS client
+    needs: version
+    runs-on: macos-latest
+    # One app for Apple silicon and Intel: everything is built twice, no cache (ADR-0124).
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      # No key here either: the same build scripts run as on Windows.
+      - run: pnpm installers:macos
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: macos
+          path: |
+            target/pack/*-macos.dmg
+            target/pack/*-macos.app.tar.gz
+          if-no-files-found: error
+
   linux:
     name: Linux server archive (${{ matrix.arch }})
     needs: version
@@ -121,7 +151,7 @@ jobs:
 
   sign:
     name: Sign latest.json
-    needs: [version, windows]
+    needs: [version, windows, macos]
     if: needs.version.outputs.tagged == 'true'
     runs-on: ubuntu-latest
     # The key lives in this environment: tags `v*` only, the owner approves each run.
@@ -136,6 +166,10 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: windows
+          path: release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: macos
           path: release
       # The tag's message is what is new: `git tag -a v0.2.0 -m "…"`. Read into a file, never
       # into the environment, where a line of it could set a variable.
@@ -187,6 +221,10 @@ jobs:
           path: release
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          name: macos
+          path: release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
           name: latest
           path: release
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -204,11 +242,12 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
-          for pair in "desktop OurCamp-${VERSION}-windows-x64.exe" "server OurCamp-Server-${VERSION}-windows-x64.exe"; do
+          for pair in "desktop OurCamp-${VERSION}-windows-x64.exe" "server OurCamp-Server-${VERSION}-windows-x64.exe" \
+            "desktop-macos OurCamp-${VERSION}-macos.app.tar.gz"; do
             set -- $pair
-            test "$(jq -r ".apps.$1.url" release/latest.json)" = "$base/$2"
-            test "$(jq -r ".apps.$1.size" release/latest.json)" = "$(stat -c %s "release/$2")"
-            test "$(jq -r ".apps.$1.sha256" release/latest.json)" = "$(sha256sum "release/$2" | cut -d' ' -f1)"
+            test "$(jq -r --arg app "$1" '.apps[$app].url' release/latest.json)" = "$base/$2"
+            test "$(jq -r --arg app "$1" '.apps[$app].size' release/latest.json)" = "$(stat -c %s "release/$2")"
+            test "$(jq -r --arg app "$1" '.apps[$app].sha256' release/latest.json)" = "$(sha256sum "release/$2" | cut -d' ' -f1)"
             echo "$2: matches latest.json"
           done
       - name: Draft
