@@ -41,7 +41,8 @@ No accounts, no central service: you run the server, your friends join with a li
 Show a game, a film or your desktop to everyone in the channel. Friends click **LIVE** next to your name and watch
 in their own window while you all keep talking.
 
-- **Up to 1440p at 60 fps:** 720p, 1080p or 1440p at 30 or 60 fps; 1080p60 by default.
+- **Up to 1440p at 60 fps:** 720p, 1080p or 1440p at 30 or 60 fps; 1080p60 by default. Bitrate as in cloud gaming:
+  up to 35 Mbit/s at 1440p60 and 25 at 1080p60.
 - **With sound:** a window streams only that app's sound; a whole screen streams everything except OurCamp, so nobody
   hears the voice chat twice.
 - **Through the server, to everyone:** the streamer sends one picture to the server, and the server hands it to every
@@ -52,7 +53,7 @@ in their own window while you all keep talking.
 - **Watch your way:** a separate window, full screen, and the stream's sound from 0 to 200 % apart from voices. The
   screen doesn't go to sleep while you watch, and you can open your own stream to see what viewers see.
 - **Fits the host's internet:** the server owner sets the upload speed, and the server lets in as many streams at once
-  as it carries: each counts as about 20 Mbit/s, so 100 Mbit/s of upload fits 3.
+  as it carries: each counts as about 65 Mbit/s (1440p60 to two viewers), so 300 Mbit/s of upload fits 3.
 
 Streaming works on Windows 10/11.
 

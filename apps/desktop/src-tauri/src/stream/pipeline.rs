@@ -1242,12 +1242,12 @@ mod tests {
 
     #[test]
     fn quality_sets_the_bitrate() {
-        assert_eq!(bitrate(q(1080, 60)), 10_000_000);
-        assert_eq!(bitrate(q(1080, 30)), 6_000_000);
-        assert_eq!(bitrate(q(720, 60)), 5_000_000);
-        assert_eq!(bitrate(q(720, 30)), 3_000_000);
-        assert_eq!(bitrate(q(1440, 60)), 20_000_000);
-        assert_eq!(bitrate(q(1440, 30)), 10_000_000);
+        assert_eq!(bitrate(q(1080, 60)), 25_000_000);
+        assert_eq!(bitrate(q(1080, 30)), 12_000_000);
+        assert_eq!(bitrate(q(720, 60)), 10_000_000);
+        assert_eq!(bitrate(q(720, 30)), 6_000_000);
+        assert_eq!(bitrate(q(1440, 60)), 35_000_000);
+        assert_eq!(bitrate(q(1440, 30)), 20_000_000);
     }
 
     #[test]
@@ -1272,11 +1272,11 @@ mod tests {
 
     #[test]
     fn a_small_picture_takes_no_more_than_its_size_asks() {
-        assert_eq!(rate_for(q(1440, 60), 1440), 20_000_000);
-        assert_eq!(rate_for(q(1440, 60), 1080), 10_000_000, "a 1080p screen");
-        assert_eq!(rate_for(q(1440, 30), 600), 3_000_000, "a small window");
-        assert_eq!(rate_for(q(1080, 60), 1000), 10_000_000, "just under 1080");
-        assert_eq!(rate_for(q(720, 60), 720), 5_000_000);
+        assert_eq!(rate_for(q(1440, 60), 1440), 35_000_000);
+        assert_eq!(rate_for(q(1440, 60), 1080), 25_000_000, "a 1080p screen");
+        assert_eq!(rate_for(q(1440, 30), 600), 6_000_000, "a small window");
+        assert_eq!(rate_for(q(1080, 60), 1000), 25_000_000, "just under 1080");
+        assert_eq!(rate_for(q(720, 60), 720), 10_000_000);
     }
 
     /// A test source's own clock: a frame every sixtieth of a second, as a screen makes them,

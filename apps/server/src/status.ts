@@ -49,7 +49,7 @@ export interface Load {
 }
 
 /** Upload speeds offered, Mbit/s: the same as `oc_proto::UPLOAD_CHOICES` (ADR-0091). */
-export const UPLOAD_CHOICES = [10, 20, 50, 100, 200, 500, 1000] as const;
+export const UPLOAD_CHOICES = [10, 20, 50, 100, 200, 300, 500, 1000] as const;
 
 /** The list of speeds; "unset" for not given. */
 export function uploadEntries(): { value: string; label: string }[] {
@@ -66,7 +66,7 @@ export function uploadEntries(): { value: string; label: string }[] {
 export function demoStreamLimit(uploadMbps: number | null): number {
   if (uploadMbps === null) return 2;
   const budget = Math.floor(uploadMbps / 5) * 4;
-  return Math.min(10, Math.max(1, Math.floor(Math.max(0, budget - 8) / 20)));
+  return Math.min(10, Math.max(1, Math.floor(Math.max(0, budget - 8) / 65)));
 }
 
 /** What the chosen speed allows, under the list (ADR-0091). */
