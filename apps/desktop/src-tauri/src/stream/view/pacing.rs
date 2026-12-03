@@ -4,7 +4,7 @@
 //! honest 60 a second looks like less. Each frame carries the moment it was captured; the
 //! viewer shows it that long after the fastest frame of the last seconds would have been,
 //! plus a small wait that covers how late the others usually come. The wait follows the
-//! network but stays within two frames: past that a frame is shown as soon as it comes.
+//! network but stays within three frames (ADR-0121): past that a frame is shown as soon as it comes.
 //!
 //! The streamer's clock and ours are never compared directly: only the differences between
 //! frames count, and the window of the last seconds follows a slow drift between the two.
@@ -14,8 +14,9 @@ use std::time::{Duration, Instant};
 
 /// How far back the fastest frame and the usual lateness are looked for.
 const WINDOW: Duration = Duration::from_secs(2);
-/// The most a picture waits to be shown evenly: two frames at 60 a second.
-pub(super) const MOST_DELAY: Duration = Duration::from_micros(33_333);
+/// The most a picture waits to be shown evenly: three frames at 60 a second. Two were not
+/// enough: in the bursts of jerks the wait stood at its ceiling with frames still late (ADR-0121).
+pub(super) const MOST_DELAY: Duration = Duration::from_millis(50);
 /// How fast the wait shrinks when the network calms down: slowly, as each change of the wait
 /// moves the pictures on the screen a little.
 const SHRINK_PER_FRAME: Duration = Duration::from_micros(50);
@@ -176,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn the_wait_never_passes_two_frames() {
+    fn the_wait_never_passes_three_frames() {
         let start = Instant::now();
         let mut pacing = Pacing::new();
         let mut late = 0;
@@ -193,6 +194,33 @@ mod tests {
         }
         assert!(pacing.delay() <= MOST_DELAY, "{:?}", pacing.delay());
         assert!(late > 0, "a frame 80 ms late is shown as it comes");
+    }
+
+    #[test]
+    fn frames_45_ms_late_are_still_shown_evenly() {
+        let start = Instant::now();
+        let mut pacing = Pacing::new();
+        let mut shown = Vec::new();
+        for n in 0..240_u32 {
+            let captured = FRAME * n;
+            // Every fifth frame comes 45 ms late: more than two frames, as in the bursts.
+            let came = start
+                + captured
+                + if n % 5 == 4 {
+                    Duration::from_millis(45)
+                } else {
+                    Duration::ZERO
+                };
+            shown.push(pacing.due(came, Some(micros(captured))));
+        }
+        assert!(shown[120..].iter().all(|due| !due.late));
+        for pair in shown[120..].windows(2) {
+            let step = pair[1].at - pair[0].at;
+            assert!(
+                step.abs_diff(FRAME) < Duration::from_micros(100),
+                "{step:?}"
+            );
+        }
     }
 
     #[test]
