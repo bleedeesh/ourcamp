@@ -232,7 +232,7 @@ pub fn describe_watch(name: &str, streamer: &str, w: &WatchStats) -> String {
     } else {
         0.0
     };
-    format!(
+    let mut line = format!(
         "{name} watches {streamer}: {}p · arrived {:.1}/s, new {:.1}/s · shown {:.1}/s, late {} · step {usual:.1} ms, longest {} ms, jerks {} · delay {} ms",
         w.height,
         per_s(w.arrived),
@@ -242,7 +242,12 @@ pub fn describe_watch(name: &str, streamer: &str, w: &WatchStats) -> String {
         w.longest_ms,
         w.jerks,
         w.delay_ms,
-    )
+    );
+    // An app before ADR-0120 does not count it.
+    if w.kbps > 0 {
+        let _ = write!(line, " · {} kbit/s", w.kbps);
+    }
+    line
 }
 
 /// The server's own side of the picture.
@@ -531,11 +536,22 @@ mod tests {
             longest_ms: 50,
             jerks: 3,
             delay_ms: 20,
+            kbps: 0,
         };
         assert_eq!(
             describe_watch("bleedeesh", "abeme", &watch),
-            "bleedeesh watches abeme: 1440p · arrived 60.0/s, new 30.0/s · shown 29.9/s, late 1 · step 0.0 ms, longest 50 ms, jerks 3 · delay 20 ms"
+            "bleedeesh watches abeme: 1440p · arrived 60.0/s, new 30.0/s · shown 29.9/s, late 1 · step 0.0 ms, longest 50 ms, jerks 3 · delay 20 ms",
+            "an app that does not count what came"
         );
+        assert!(describe_watch(
+            "bleedeesh",
+            "abeme",
+            &WatchStats {
+                kbps: 31_480,
+                ..watch
+            }
+        )
+        .ends_with(" · delay 20 ms · 31480 kbit/s"));
     }
 
     #[test]

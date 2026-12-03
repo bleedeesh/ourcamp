@@ -238,6 +238,9 @@ pub struct ViewStatus {
     pub height: u32,
     /// Pictures in the last second.
     pub fps: u32,
+    /// What the picture brought in the last second, kbit/s; 0 for your own stream, which
+    /// comes from the pipeline and not over the network (ADR-0120).
+    pub kbps: u32,
     /// Who is watching: you first, then the others by id (ADR-0100). Their avatars are
     /// the panel's group, their number its "N смотрят".
     pub watchers: Vec<String>,

@@ -772,6 +772,9 @@ pub struct WatchStats {
     pub jerks: u32,
     /// How long pictures waited to be shown evenly, ms.
     pub delay_ms: u32,
+    /// What the stream's picture brought, kbit/s, with its packets' headers; 0 from an app
+    /// that does not count it (before ADR-0120).
+    pub kbps: u32,
 }
 
 /// How often an app in voice sends its [`LinkReport`].

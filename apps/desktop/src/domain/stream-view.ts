@@ -12,6 +12,8 @@ export interface ViewStatus {
   readonly height: number;
   /** Pictures in the last second. */
   readonly fps: number;
+  /** What the picture brought in the last second, kbit/s; 0 for your own stream (ADR-0120). */
+  readonly kbps: number;
   /** Who is watching: you first, then the others (ADR-0100). */
   readonly watchers: readonly UserId[];
   /** The stream comes with sound. */
@@ -50,10 +52,19 @@ export function watcherGroup(
   };
 }
 
-/** "1080p · 60 fps"; empty until there is a picture. */
+/** "1080p · 60 fps · 24 Мбит/с"; empty until there is a picture. The bitrate is what came (ADR-0120). */
 export function qualityText(status: ViewStatus): string {
   if (!status.live || status.height === 0) return "";
-  return `${status.height}p · ${status.fps} fps`;
+  const base = `${status.height}p · ${status.fps} fps`;
+  return status.kbps > 0 ? `${base} · ${mbitText(status.kbps)}` : base;
+}
+
+/** kbit/s as "24 Мбит/с", "2,5 Мбит/с" under 10, "800 кбит/с" under one; "24 Mbit/s". */
+export function mbitText(kbps: number): string {
+  if (kbps < 1000) return `${Math.round(kbps)} ${tr("кбит/с", "kbit/s")}`;
+  const mbit = kbps / 1000;
+  const shown = mbit < 10 ? (Math.round(mbit * 10) / 10).toString() : Math.round(mbit).toString();
+  return tr(`${shown.replace(".", ",")} Мбит/с`, `${shown} Mbit/s`);
 }
 
 /** "1 смотрит", "2 смотрят", "21 смотрит": the verb agrees with the number; "3 watching". */
