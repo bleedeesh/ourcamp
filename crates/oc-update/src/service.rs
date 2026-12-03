@@ -185,11 +185,6 @@ impl Service {
             })
             .await
             .map_err(|e: UpdateError| e.to_string())?;
-        install(&path).map_err(|e| {
-            oc_i18n::trf!(
-                "Не удалось запустить установщик: {e}",
-                "Couldn’t start the installer: {e}"
-            )
-        })
+        install(&path, self.updater.platform)
     }
 }

@@ -315,13 +315,39 @@ pub fn run() {
         .invoke_handler(commands())
         .build(tauri::generate_context!())
         .expect("failed to start OurCamp");
-    app.run(move |_, event| {
-        if let tauri::RunEvent::Exit = event {
-            if let Some(engine) = &for_exit {
+    app.run(move |app, event| on_run_event(app, &event, for_exit.as_ref()));
+}
+
+/// What the app hears while it runs, its windows' own events aside.
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(
+        unused_variables,
+        reason = "only macOS sends links and Dock clicks here"
+    )
+)]
+fn on_run_event(app: &tauri::AppHandle, event: &tauri::RunEvent, engine: Option<&Engine>) {
+    match event {
+        tauri::RunEvent::Exit => {
+            if let Some(engine) = engine {
                 leave_before_exit(engine);
             }
         }
-    });
+        // macOS opens `ourcamp://` links in the running app rather than starting a second
+        // one with the link as an argument (ADR-0124).
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Opened { urls } => {
+            deep_link::deliver(app, urls.iter().map(ToString::to_string));
+            show_window(app);
+        }
+        // A click on the Dock icon while the window sits in the tray (ADR-0031, ADR-0124).
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } => show_window(app),
+        _ => {}
+    }
 }
 
 /// Shows the window again (from the tray or a second launch).

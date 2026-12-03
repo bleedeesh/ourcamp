@@ -5,7 +5,11 @@
 
 import { createHash, createPublicKey, sign, type KeyObject } from "node:crypto";
 
-export type App = "desktop" | "server";
+/**
+ * A package of the list: `Platform::package` in `crates/oc-update`. Windows has the bare names it
+ * had from the start; macOS's client is the app itself, packed with tar (ADR-0124).
+ */
+export type App = "desktop" | "server" | "desktop-macos";
 
 export interface Installer {
   app: App;

@@ -26,6 +26,8 @@ async function showLatest() {
       link.setAttribute("href", file.url);
     }
     for (const el of document.querySelectorAll(`[data-size="${kind}"]`)) el.textContent = megabytes(file.size, lang);
+    // What only makes sense once a release has the file: the macOS app before its first release.
+    for (const el of document.querySelectorAll(`[data-needs="${kind}"]`)) el.removeAttribute("hidden");
   }
 }
 // GitHub's limit for pages without a token is 60 requests an hour per address: past it the links simply stay on

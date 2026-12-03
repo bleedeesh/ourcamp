@@ -16,6 +16,7 @@
     "server:window": "pnpm --filter @ourcamp/server tauri dev",
     "server:pack": "node dev/pack-server.ts",
     "installers": "node dev/pack-installers.ts",
+    "installers:macos": "node dev/pack-macos.ts",
     "update-key": "node dev/update-key.ts",
     "release:version": "node dev/release-version.ts",
     "site": "node dev/serve-site.ts",

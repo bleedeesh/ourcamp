@@ -14,15 +14,18 @@ test("every file of a release finds its download", () => {
     assets: [
       asset("latest.json"),
       asset("OurCamp-0.1.2-windows-x64.exe", 24_926_761),
+      asset("OurCamp-0.1.2-macos.dmg"),
+      asset("OurCamp-0.1.2-macos.app.tar.gz"),
       asset("OurCamp-Server-0.1.2-windows-x64.exe"),
       asset("OurCamp-Server-0.1.2-linux-x64.tar.gz"),
       asset("OurCamp-Server-0.1.2-linux-arm64.tar.gz"),
     ],
   });
   assert.equal(version, "0.1.2");
-  assert.deepEqual(Object.keys(files).sort(), ["app", "serverLinuxArm64", "serverLinuxX64", "serverWindows"]);
+  assert.deepEqual(Object.keys(files).sort(), ["app", "appMac", "serverLinuxArm64", "serverLinuxX64", "serverWindows"]);
   assert.equal(files.app?.size, 24_926_761);
   assert.match(files.serverWindows?.url ?? "", /OurCamp-Server-0\.1\.2-windows-x64\.exe$/);
+  assert.match(files.appMac?.url ?? "", /OurCamp-0\.1\.2-macos\.dmg$/, "the .dmg, not the update archive");
 });
 
 test("a missing or foreign file is left to the releases page", () => {

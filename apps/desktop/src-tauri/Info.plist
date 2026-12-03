@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Tauri merges this into the app's own Info.plist on macOS (ADR-0124). The texts are English
+     here and Russian in Resources/ru.lproj/InfoPlist.strings. -->
+<plist version="1.0">
+<dict>
+	<!-- Without it macOS gives the app no microphone at all, and asks nothing. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>OurCamp sends your voice to the channel you are in.</string>
+	<!-- `ourcamp://` invites open the app (ADR-0078). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>app.ourcamp.desktop</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>ourcamp</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>ru</string>
+	</array>
+</dict>
+</plist>
