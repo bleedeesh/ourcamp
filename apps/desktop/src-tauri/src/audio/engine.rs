@@ -17,7 +17,7 @@ use oc_audio::meter::SILENCE_DB;
 use oc_audio::mixer::{Layout, MixerControl, MixerError, SourceInput, SourceStatus};
 
 use super::devices::{
-    self, Alarm, CuePrefs, Listing, MicMode, SoundPrefs, TalkKey, TALK_KEY_WORKS,
+    self, Alarm, CuePrefs, Listing, MicMode, NoiseStrength, SoundPrefs, TalkKey, TALK_KEY_WORKS,
 };
 use super::hotkeys::{self, Hotkey, HotkeyControl};
 use super::output::{self, DeviceLatency, Output};
@@ -105,6 +105,7 @@ pub struct SoundView {
     /// A key can be read on this system.
     pub talk_key_works: bool,
     pub noise_suppression: bool,
+    pub noise_strength: NoiseStrength,
     pub echo_cancellation: bool,
     pub cues: CuePrefs,
 }
@@ -289,6 +290,8 @@ impl Live {
         self.control.set_threshold(self.sound.voice_threshold);
         self.control
             .set_processing(self.sound.noise_suppression, self.sound.echo_cancellation);
+        self.control
+            .set_gentle(self.sound.noise_strength.is_gentle());
         self.hotkeys.set_mute(self.sound.mute_key.as_ref());
     }
 }
@@ -468,6 +471,7 @@ impl Engine {
             mute_key: live.sound.mute_key.clone(),
             talk_key_works: TALK_KEY_WORKS,
             noise_suppression: live.sound.noise_suppression,
+            noise_strength: live.sound.noise_strength,
             echo_cancellation: live.sound.echo_cancellation,
             cues: live.sound.cues,
         }
@@ -629,6 +633,24 @@ impl Engine {
             let mut live = self.lock();
             live.sound.noise_suppression = noise_suppression;
             live.sound.echo_cancellation = echo_cancellation;
+            live.apply_mic();
+        }
+        self.save_sound();
+        Ok(self.sound_view(listing))
+    }
+
+    /// How far the noise suppressor goes (ADR-0123). Changes on the fly, also in a channel.
+    ///
+    /// # Errors
+    /// If the task asking the system died.
+    pub async fn set_noise_strength(
+        &self,
+        strength: NoiseStrength,
+    ) -> Result<SoundView, EngineError> {
+        let listing = listing().await?;
+        {
+            let mut live = self.lock();
+            live.sound.noise_strength = strength;
             live.apply_mic();
         }
         self.save_sound();

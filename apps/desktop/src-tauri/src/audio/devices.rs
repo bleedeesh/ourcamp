@@ -86,6 +86,24 @@ pub enum MicMode {
     Key,
 }
 
+/// How far the noise suppressor goes (ADR-0123).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoiseStrength {
+    /// Takes the room away entirely.
+    #[default]
+    Full,
+    /// Leaves some of the room, and the voice sounds less processed.
+    Gentle,
+}
+
+impl NoiseStrength {
+    #[must_use]
+    pub const fn is_gentle(self) -> bool {
+        matches!(self, Self::Gentle)
+    }
+}
+
 /// The key that opens the microphone in [`MicMode::Key`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -180,6 +198,7 @@ pub struct SoundPrefs {
     /// Turns the microphone off and on from any app; none by default (ADR-0105).
     pub mute_key: Option<Hotkey>,
     pub noise_suppression: bool,
+    pub noise_strength: NoiseStrength,
     pub echo_cancellation: bool,
     pub cues: CuePrefs,
 }
@@ -195,6 +214,7 @@ impl Default for SoundPrefs {
             talk_key: None,
             mute_key: None,
             noise_suppression: true,
+            noise_strength: NoiseStrength::Full,
             echo_cancellation: true,
             cues: CuePrefs::default(),
         }
@@ -339,6 +359,7 @@ mod tests {
                 label: "Ctrl+M".into(),
             }),
             noise_suppression: false,
+            noise_strength: NoiseStrength::Gentle,
             echo_cancellation: true,
             cues: CuePrefs {
                 joined: false,
@@ -413,6 +434,7 @@ mod tests {
             prefs.noise_suppression && prefs.echo_cancellation,
             "stay on"
         );
+        assert_eq!(prefs.noise_strength, NoiseStrength::Full, "as before");
         assert_eq!(
             prefs.voice_threshold.to_bits(),
             DEFAULT_THRESHOLD_DB.to_bits()

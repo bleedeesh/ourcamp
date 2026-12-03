@@ -1,5 +1,7 @@
 /** How the microphone goes on the air (ADR-0069). */
 export type MicMode = "voice" | "key";
+/** How far the noise suppressor goes (ADR-0123). */
+export type NoiseStrength = "full" | "gentle";
 
 /** The key that opens the microphone (`TalkKey` in `src-tauri/src/audio/devices.rs`). */
 export interface TalkKey {
@@ -50,6 +52,7 @@ export interface SoundSettings {
   /** A key can be read on this system (ADR-0069). */
   readonly talkKeyWorks: boolean;
   readonly noiseSuppression: boolean;
+  readonly noiseStrength: NoiseStrength;
   readonly echoCancellation: boolean;
   readonly cues: CueSettings;
 }
@@ -75,6 +78,7 @@ export interface SoundApi {
   /** `null` takes the key away (ADR-0105). */
   setMuteKey(key: Hotkey | null): Promise<SoundSettings>;
   setProcessing(noiseSuppression: boolean, echoCancellation: boolean): Promise<SoundSettings>;
+  setNoiseStrength(strength: NoiseStrength): Promise<SoundSettings>;
   /** One just turned on plays, to show what it is (ADR-0075). */
   setCues(cues: CueSettings): Promise<SoundSettings>;
   /** The level bar came on screen or left it; outside a channel it opens the microphone. */

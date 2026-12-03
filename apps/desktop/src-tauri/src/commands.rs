@@ -215,6 +215,15 @@ pub async fn sound_set_processing(
         .await
 }
 
+/// How far the noise suppressor goes (ADR-0123).
+#[tauri::command]
+pub async fn sound_set_noise_strength(
+    state: State<'_, EngineState>,
+    strength: crate::audio::devices::NoiseStrength,
+) -> Result<crate::audio::engine::SoundView, String> {
+    engine(&state)?.set_noise_strength(strength).await
+}
+
 /// Which event sounds are on (ADR-0075).
 #[tauri::command]
 pub async fn sound_set_cues(
