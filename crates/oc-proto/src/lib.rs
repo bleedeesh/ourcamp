@@ -590,7 +590,7 @@ pub struct CampState {
 }
 
 /// Upload speeds the server window offers, Mbit/s (ADR-0091).
-pub const UPLOAD_CHOICES: [u32; 7] = [10, 20, 50, 100, 200, 500, 1000];
+pub const UPLOAD_CHOICES: [u32; 8] = [10, 20, 50, 100, 200, 300, 500, 1000];
 
 /// Streams at once when the owner has not given the upload (ADR-0091).
 pub const STREAMS_UNSET: u32 = 2;
@@ -598,9 +598,10 @@ pub const STREAMS_UNSET: u32 = 2;
 pub const MAX_STREAMS: u32 = 10;
 /// What voice takes, Mbit/s: a channel of 10 without DTX is about 7 (ADR-0008).
 const VOICE_MBPS: u32 = 8;
-/// What one stream takes from the server, Mbit/s: the picture, as the streamer chose it, to
-/// about three viewers at some 6 Mbit/s each, and its sound to ten (~1.3) (ADR-0114).
-const STREAM_MBPS: u32 = 20;
+/// What one stream takes from the server, Mbit/s: the heaviest picture, 1440p60 at 90 % of
+/// its 35 Mbit/s ceiling, to two viewers, and its sound to ten (~1.3) (ADR-0114, 0119). Each
+/// viewer gets the whole picture: a stream with more viewers costs more.
+const STREAM_MBPS: u32 = 65;
 
 /// How many streams a server may carry at once with `upload_mbps` of upload (ADR-0091):
 /// 80 % of it, less voice, by the cost of a stream; at least one, at most [`MAX_STREAMS`].
@@ -771,6 +772,9 @@ pub struct WatchStats {
     pub jerks: u32,
     /// How long pictures waited to be shown evenly, ms.
     pub delay_ms: u32,
+    /// What the stream's picture brought, kbit/s, with its packets' headers; 0 from an app
+    /// that does not count it (before ADR-0120).
+    pub kbps: u32,
 }
 
 /// How often an app in voice sends its [`LinkReport`].
@@ -997,12 +1001,12 @@ mod tests {
             .iter()
             .map(|&mbps| stream_limit(Some(mbps)))
             .collect();
-        assert_eq!(limits, [1, 1, 1, 3, 7, 10, 10]);
+        assert_eq!(limits, [1, 1, 1, 1, 2, 3, 6, 10]);
         assert_eq!(stream_limit(None), STREAMS_UNSET);
         assert_eq!(stream_limit(Some(0)), 1, "one stream is always allowed");
         assert_eq!(stream_limit(Some(u32::MAX)), MAX_STREAMS);
-        assert!(upload_is_tight(Some(20)));
-        assert!(!upload_is_tight(Some(50)));
+        assert!(upload_is_tight(Some(50)));
+        assert!(!upload_is_tight(Some(100)));
         assert!(!upload_is_tight(None));
     }
 

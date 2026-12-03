@@ -21,6 +21,7 @@ use futures_util::StreamExt;
 use livekit::prelude::*;
 use livekit::webrtc::audio_stream::native::{NativeAudioStream, NativeAudioStreamOptions};
 use livekit::webrtc::prelude::I420Buffer;
+use livekit::webrtc::stats::RtcStats;
 use livekit::webrtc::video_frame::{FrameMetadata, VideoBuffer};
 use livekit::webrtc::video_stream::native::NativeVideoStream;
 use oc_proto::WatchStats;
@@ -34,7 +35,7 @@ use super::preview::{Next, Preview};
 use super::{ViewStatus, STREAM_SOURCE, STREAM_TRACK, WATCHING};
 use crate::audio::engine::StreamOutlet;
 use crate::voice::room::{play, AbortOnDrop, REMOTE_QUEUE_FRAMES};
-use arrivals::{Arrivals, Steps};
+use arrivals::{Arrivals, Received, Steps};
 use awake::KeepDisplayOn;
 use pacing::Pacing;
 use render::Painter;
@@ -147,6 +148,8 @@ impl Viewer {
                 status: Arc::clone(&status),
                 window: window.clone(),
                 frames: None,
+                video: None,
+                received: Received::default(),
                 shown: false,
                 arrivals: Arrivals::new(Instant::now()),
                 pacing: Pacing::new(),
@@ -506,6 +509,9 @@ struct Follow {
     window: WebviewWindow,
     /// The pictures coming on the stream's track.
     frames: Option<NativeVideoStream>,
+    /// The stream's track, for what it brought (ADR-0120).
+    video: Option<RemoteVideoTrack>,
+    received: Received,
     /// The child window is showing.
     shown: bool,
     /// The pictures that came, for the panel and the log.
@@ -550,6 +556,26 @@ impl Follow {
 
     fn show_track(&mut self, track: &RemoteVideoTrack) {
         self.frames = Some(NativeVideoStream::new(track.rtc_track()));
+        self.video = Some(track.clone());
+        self.received.reset();
+    }
+
+    /// kbit/s the stream's track brought since the last reading; 0 without one.
+    async fn read_received(&mut self, now: Instant) -> u32 {
+        let Some(track) = &self.video else {
+            return 0;
+        };
+        let Ok(stats) = track.get_stats().await else {
+            return 0;
+        };
+        let total = stats
+            .into_iter()
+            .filter_map(|s| match s {
+                RtcStats::InboundRtp(rtp) => Some(rtp.inbound.bytes_received),
+                _ => None,
+            })
+            .sum();
+        self.received.reading(now, total)
     }
 
     fn is_streamers(&self, participant: &RemoteParticipant) -> bool {
@@ -625,12 +651,15 @@ impl Follow {
         self.pacing.reset();
         self.shared.with(|m| m.steps.pause());
         self.frames = None;
+        self.video = None;
+        self.received.reset();
         self.shown = false;
         self.surface.show(false);
         self.report(|s| {
             s.live = false;
             s.height = 0;
             s.fps = 0;
+            s.kbps = 0;
         });
     }
 
@@ -683,6 +712,7 @@ impl Follow {
         let Some(mut stats) = stats else {
             return;
         };
+        stats.kbps = self.received.report(stats.seconds);
         eprintln!("{}", arrivals::line(&stats));
         if !self.own {
             stats.streamer = self.identity.to_string();
@@ -813,7 +843,11 @@ async fn follow(
             _ = second.tick() => {
                 let now = Instant::now();
                 let fps = this.arrivals.fps(now);
-                this.report(|s| s.fps = fps);
+                let kbps = this.read_received(now).await;
+                this.report(|s| {
+                    s.fps = fps;
+                    s.kbps = kbps;
+                });
                 this.say_how_it_came(now);
             }
             frame = next_frame(&mut this.frames) => match frame {

@@ -110,6 +110,8 @@ impl Arrivals {
             longest_ms: ms(longest),
             jerks: u32::try_from(jerks).unwrap_or(u32::MAX),
             delay_ms: ms(delay),
+            // Filled in by the viewer, which reads the track.
+            kbps: 0,
         })
     }
 }
@@ -153,7 +155,8 @@ impl Steps {
 pub(super) fn line(stats: &WatchStats) -> String {
     format!(
         "[oc-stream] viewer, {} s: {} frames came, {} new pictures ({} late), {} shown usually \
-         {:.1} ms apart, longest wait {} ms, {} waits over 1.5 of the usual; evenness wait {} ms",
+         {:.1} ms apart, longest wait {} ms, {} waits over 1.5 of the usual; evenness wait {} ms; \
+         {} kbit/s came",
         stats.seconds,
         stats.arrived,
         stats.new,
@@ -163,7 +166,60 @@ pub(super) fn line(stats: &WatchStats) -> String {
         stats.longest_ms,
         stats.jerks,
         stats.delay_ms,
+        stats.kbps,
     )
+}
+
+/// The bytes the stream's track brought (ADR-0120): for the panel each second, and for the
+/// report over its seconds. The track counts them all along; this takes the differences.
+#[derive(Default)]
+pub(super) struct Received {
+    /// The track's count at the last reading, and when.
+    last: Option<(Instant, u64)>,
+    /// Bytes since the last report.
+    since_report: u64,
+}
+
+impl Received {
+    /// The track's count `total` read `now`: kbit/s since the last reading, 0 at the first.
+    pub(super) fn reading(&mut self, now: Instant, total: u64) -> u32 {
+        let kbps = match self.last {
+            // A count below the last one is a new track: it starts again from here.
+            Some((at, before)) if total >= before => {
+                let bytes = total - before;
+                self.since_report += bytes;
+                let seconds = now.saturating_duration_since(at).as_secs_f64();
+                kbit_per_second(bytes, seconds)
+            }
+            _ => 0,
+        };
+        self.last = Some((now, total));
+        kbps
+    }
+
+    /// kbit/s over the report's `seconds`, and a fresh count for the next one.
+    pub(super) fn report(&mut self, seconds: u32) -> u32 {
+        kbit_per_second(std::mem::take(&mut self.since_report), f64::from(seconds))
+    }
+
+    /// The track is gone: the next one counts from its own start.
+    pub(super) fn reset(&mut self) {
+        self.last = None;
+    }
+}
+
+fn kbit_per_second(bytes: u64, seconds: f64) -> u32 {
+    if seconds <= 0.0 {
+        return 0;
+    }
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        reason = "kbit/s of a stream, rounded"
+    )]
+    let kbps = (bytes as f64 * 8.0 / 1000.0 / seconds).round() as u32;
+    kbps
 }
 
 #[cfg(test)]
@@ -234,6 +290,28 @@ mod tests {
             arrivals.report(start + REPORT_EVERY * 2, &mut steps, delay, 1440),
             None,
             "nothing came"
+        );
+    }
+
+    #[test]
+    fn what_came_is_counted_a_second_at_a_time_and_over_the_report() {
+        let start = Instant::now();
+        let mut received = Received::default();
+        assert_eq!(received.reading(start, 1_000_000), 0, "the first reading");
+        // 35 Mbit/s: 4.375 MB a second.
+        let second = Duration::from_secs(1);
+        assert_eq!(received.reading(start + second, 5_375_000), 35_000);
+        assert_eq!(received.reading(start + second * 2, 9_750_000), 35_000);
+        assert_eq!(received.report(2), 35_000);
+        assert_eq!(received.report(10), 0, "counted afresh");
+        // The track came again and counts from nothing.
+        assert_eq!(received.reading(start + second * 3, 100), 0);
+        assert_eq!(received.reading(start + second * 4, 2_500_100), 20_000);
+        received.reset();
+        assert_eq!(
+            received.reading(start + second * 5, 3_000_000),
+            0,
+            "after a reset"
         );
     }
 

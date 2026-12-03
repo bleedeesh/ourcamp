@@ -84,23 +84,21 @@ export function mbitText(bitsPerSecond: number): string {
 }
 
 /**
- * The warning of ADR-0049, now about the streamer: the stream goes from their computer to
- * each viewer directly, over their own uplink (ADR-0081). `others` is everyone who may watch.
+ * What the stream takes, and from whom (ADR-0114, 0119): the streamer sends it to the server
+ * once, the server gives the whole of it to each viewer. `others` is everyone who may watch.
  */
 export function uploadText(bitsPerSecond: number, others: number): string {
   const rate = mbitText(bitsPerSecond);
-  const each = tr(
-    `Стрим идёт с вашего компьютера каждому зрителю напрямую, до ${rate} Мбит/с.`,
-    `The stream goes from your computer straight to each viewer, up to ${rate} Mbit/s.`,
+  const once = tr(
+    `Стрим идёт на сервер один раз, до ${rate} Мбит/с вашего исходящего канала.`,
+    `The stream goes to the server once, up to ${rate} Mbit/s of your upload.`,
   );
-  if (others === 0) {
-    return `${each} ${tr("Это ваш исходящий канал, сервер его не несёт.", "That’s your upload, the server doesn’t carry it.")}`;
-  }
+  if (others === 0) return once;
   const total = mbitText(bitsPerSecond * others);
   const viewers = plural(others, ["зрителе", "зрителях", "зрителях"], ["viewer", "viewers"]);
-  return `${each} ${tr(
-    `При ${others} ${viewers} это до ${total} Мбит/с вашего исходящего канала; если его мало, зрителям придёт облегчённая картинка.`,
-    `With ${others} ${viewers} that’s up to ${total} Mbit/s of your upload; if it’s not enough, viewers get a lighter picture.`,
+  return `${once} ${tr(
+    `Сервер отдаёт его каждому зрителю целиком: при ${others} ${viewers} это до ${total} Мбит/с его канала.`,
+    `The server gives each viewer the whole of it: with ${others} ${viewers} that’s up to ${total} Mbit/s of its upload.`,
   )}`;
 }
 

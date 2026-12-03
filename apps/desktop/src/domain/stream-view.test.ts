@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   DEFAULT_STREAM_VOLUME,
   physicalRect,
+  mbitText,
   qualityText,
   readStreamVolume,
   saveStreamVolume,
@@ -14,8 +15,8 @@ import {
 } from "./stream-view.ts";
 import type { CampState } from "../engine/camp-api.ts";
 
-const live: ViewStatus = { live: true, height: 1080, fps: 60, watchers: ["me", "anya", "vera"], sound: true };
-const off: ViewStatus = { live: false, height: 0, fps: 0, watchers: ["me"], sound: false };
+const live: ViewStatus = { live: true, height: 1080, fps: 60, kbps: 0, watchers: ["me", "anya", "vera"], sound: true };
+const off: ViewStatus = { live: false, height: 0, fps: 0, kbps: 0, watchers: ["me"], sound: false };
 
 test("the volume of streams is remembered, and a bad memory gives the default", () => {
   const stored = new Map<string, string>();
@@ -46,6 +47,14 @@ test("the volume of streams is remembered, and a bad memory gives the default", 
 test("the quality shows only while there is a picture", () => {
   assert.equal(qualityText(live), "1080p · 60 fps");
   assert.equal(qualityText(off), "");
+  assert.equal(qualityText({ ...live, kbps: 24_480 }), "1080p · 60 fps · 24 Мбит/с");
+  assert.equal(qualityText({ ...off, kbps: 24_480 }), "", "nothing before a picture");
+});
+
+test("the bitrate reads in megabits, with a decimal below ten", () => {
+  assert.equal(mbitText(31_480), "31 Мбит/с");
+  assert.equal(mbitText(2_460), "2,5 Мбит/с");
+  assert.equal(mbitText(800), "800 кбит/с");
 });
 
 test("the group shows five faces, or four and how many more", () => {

@@ -97,12 +97,11 @@ test("not in any channel yet, or no snapshot: nobody around", () => {
 test("the upload warning counts everyone who may watch", () => {
   assert.equal(mbitText(2_500_000), "2,5");
   assert.equal(mbitText(10_000_000), "10");
-  assert.match(uploadText(6_000_000, 0), /^Стрим идёт с вашего компьютера каждому зрителю напрямую, до 6 Мбит\/с\. Это ваш исходящий канал/);
-  assert.match(uploadText(6_000_000, 3), /облегчённая картинка\.$/);
-  assert.match(uploadText(6_000_000, 3), /При 3 зрителях это до 18 Мбит\/с/);
-  assert.match(uploadText(2_500_000, 1), /При 1 зрителе это до 2,5 Мбит\/с/);
-  assert.match(uploadText(2_500_000, 11), /При 11 зрителях/);
-  assert.match(uploadText(2_500_000, 21), /При 21 зрителе/);
+  assert.equal(uploadText(35_000_000, 0), "Стрим идёт на сервер один раз, до 35 Мбит/с вашего исходящего канала.");
+  assert.match(uploadText(35_000_000, 3), /при 3 зрителях это до 105 Мбит\/с его канала\.$/);
+  assert.match(uploadText(2_500_000, 1), /при 1 зрителе это до 2,5 Мбит\/с/);
+  assert.match(uploadText(2_500_000, 11), /при 11 зрителях/);
+  assert.match(uploadText(2_500_000, 21), /при 21 зрителе/);
 });
 
 test("the hint says whose sound goes out", () => {

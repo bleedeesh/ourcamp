@@ -72,18 +72,19 @@ pub struct StreamQuality {
     pub fps: u32,
 }
 
-/// The most bits per second for a quality: the same picture quality in every row. Less goes
-/// out when the picture needs less or `WebRTC` finds less room on the link. Half of the
-/// ADR-0063 table, the same proportions (ADR-0080).
+/// The most bits per second for a quality. Less goes out when `WebRTC` finds less room on
+/// the link. What game streaming with a low-latency hardware encoder takes for a picture
+/// like the source's (ADR-0119): `GeForce NOW` and Parsec give 25–30 for 1080p60.
 #[must_use]
 pub const fn bitrate(quality: StreamQuality) -> u32 {
     let high_rate = quality.fps >= 60;
     match (quality.height, high_rate) {
-        (1440.., true) => 20_000_000,
-        (1440.., false) | (1080.., true) => 10_000_000,
-        (1080.., false) => 6_000_000,
-        (_, true) => 5_000_000,
-        (_, false) => 3_000_000,
+        (1440.., true) => 35_000_000,
+        (1440.., false) => 20_000_000,
+        (1080.., true) => 25_000_000,
+        (1080.., false) => 12_000_000,
+        (_, true) => 10_000_000,
+        (_, false) => 6_000_000,
     }
 }
 
@@ -237,6 +238,9 @@ pub struct ViewStatus {
     pub height: u32,
     /// Pictures in the last second.
     pub fps: u32,
+    /// What the picture brought in the last second, kbit/s; 0 for your own stream, which
+    /// comes from the pipeline and not over the network (ADR-0120).
+    pub kbps: u32,
     /// Who is watching: you first, then the others by id (ADR-0100). Their avatars are
     /// the panel's group, their number its "N смотрят".
     pub watchers: Vec<String>,
