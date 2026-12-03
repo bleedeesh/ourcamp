@@ -73,7 +73,7 @@ const fn rate_for(quality: StreamQuality, height: u32) -> u32 {
         } else {
             quality.height
         },
-        fps: quality.fps,
+        ..quality
     })
 }
 
@@ -1168,7 +1168,11 @@ mod tests {
     use livekit::track::RemoteVideoTrack;
 
     const fn q(height: u32, fps: u32) -> StreamQuality {
-        StreamQuality { height, fps }
+        StreamQuality {
+            height,
+            fps,
+            ceilings: oc_proto::Ceilings::DEFAULT,
+        }
     }
 
     #[test]

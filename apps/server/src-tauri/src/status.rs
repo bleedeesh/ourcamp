@@ -52,6 +52,36 @@ pub struct Load {
     pub stream_limit: u32,
     /// Too little upload for a stream beside voice: the window warns.
     pub upload_tight: bool,
+    /// The ceilings of stream bitrate, a row a quality (ADR-0122).
+    pub ceilings: Vec<CeilingRow>,
+    /// What one stream costs the server under them, Mbit/s.
+    pub stream_mbps: u32,
+}
+
+/// One quality's ceiling of stream bitrate, with what the owner may pick (ADR-0122): the
+/// table lives in `oc_proto`, the window only shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CeilingRow {
+    pub height: u32,
+    pub fps: u32,
+    pub mbps: u32,
+    pub default_mbps: u32,
+    pub choices: Vec<u32>,
+}
+
+/// Every quality's row, in order.
+fn ceiling_rows(ceilings: &oc_proto::Ceilings) -> Vec<CeilingRow> {
+    oc_proto::STREAM_QUALITIES
+        .iter()
+        .map(|&(height, fps)| CeilingRow {
+            height,
+            fps,
+            mbps: ceilings.mbps(height, fps),
+            default_mbps: oc_proto::default_ceiling(height, fps),
+            choices: oc_proto::ceiling_choices(height, fps).to_vec(),
+        })
+        .collect()
 }
 
 impl Load {
@@ -63,13 +93,16 @@ impl Load {
             .filter(|m| m.streaming)
             .count();
         let kbps = |bps: u64| u32::try_from(bps.div_ceil(1000)).unwrap_or(u32::MAX);
+        let ceilings = state.ceilings();
         Self {
             streams: u32::try_from(streams).unwrap_or(u32::MAX),
             sent_kbps: traffic.map(|t| kbps(t.sent_bps)),
             received_kbps: traffic.map(|t| kbps(t.received_bps)),
             upload_mbps: state.upload_mbps,
-            stream_limit: oc_proto::stream_limit(state.upload_mbps),
-            upload_tight: oc_proto::upload_is_tight(state.upload_mbps),
+            stream_limit: state.stream_limit(),
+            upload_tight: oc_proto::upload_is_tight(state.upload_mbps, &ceilings),
+            ceilings: ceiling_rows(&ceilings),
+            stream_mbps: ceilings.stream_mbps(),
         }
     }
 }
@@ -265,6 +298,8 @@ mod tests {
                 upload_mbps: None,
                 stream_limit: 2,
                 upload_tight: false,
+                ceilings: ceiling_rows(&oc_proto::Ceilings::default()),
+                stream_mbps: 65,
             }),
             "not measured yet"
         );
@@ -295,6 +330,7 @@ mod tests {
             open: false,
             chats: std::collections::BTreeMap::new(),
             upload_mbps: None,
+            stream_ceilings: Vec::new(),
         };
         let status = snapshot(&base(), &state, None, None);
         let names: Vec<_> = status.members.iter().map(|m| m.name.as_str()).collect();
@@ -344,7 +380,35 @@ mod tests {
                 upload_mbps: Some(10),
                 stream_limit: 1,
                 upload_tight: true,
+                ceilings: ceiling_rows(&oc_proto::Ceilings::default()),
+                stream_mbps: 65,
             })
+        );
+    }
+
+    #[test]
+    fn the_window_gets_every_quality_with_its_choices() {
+        let state = CampState {
+            upload_mbps: Some(300),
+            stream_ceilings: vec![oc_proto::StreamCeiling {
+                height: 1080,
+                fps: 60,
+                mbps: 35,
+            }],
+            ..CampState::default()
+        };
+        let load = snapshot(&base(), &state, None, None).load.unwrap();
+        let row = &load.ceilings[3];
+        assert_eq!(
+            (row.height, row.fps, row.mbps, row.default_mbps),
+            (1080, 60, 35, 25)
+        );
+        assert_eq!(row.choices, [12, 18, 25, 35, 50]);
+        assert_eq!(load.ceilings.len(), 6);
+        assert_eq!(
+            (load.stream_mbps, load.stream_limit),
+            (65, 3),
+            "1440p60 stays the heaviest"
         );
     }
 }

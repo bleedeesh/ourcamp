@@ -117,6 +117,15 @@ pub enum Command {
         /// Mbit/s.
         mbps: Option<u32>,
     },
+    /// The ceiling of stream bitrate for a quality (ADR-0122); `None` goes back to the default.
+    Bitrate {
+        /// 720, 1080 or 1440.
+        height: u32,
+        /// 30 or 60.
+        fps: u32,
+        /// Mbit/s.
+        mbps: Option<u32>,
+    },
 }
 
 /// What [`Command`]s answer: a sentence for the owner.
@@ -345,6 +354,11 @@ fn managed(e: &ManageError) -> String {
             "сохранено, но голосовой сервер не ответил: {e}",
             "saved, but the voice server didn’t answer: {e}"
         ),
+        ManageError::BadCeiling => oc_i18n::tr!(
+            "такого потолка для этого качества нет",
+            "the server offers no such ceiling for that quality"
+        )
+        .into(),
     }
 }
 
@@ -448,8 +462,36 @@ async fn run(control: &Control, command: Command) -> Result<String, String> {
             )
         }
         Command::Open { open } => done(m.set_open(open).await, open_said(open).into()),
-        Command::Upload { mbps } => done(m.set_upload(mbps).await, upload_said(mbps)),
+        Command::Upload { mbps } => done(
+            m.set_upload(mbps).await,
+            upload_said(mbps, &state.ceilings()),
+        ),
+        Command::Bitrate { height, fps, mbps } => done(
+            m.set_ceiling(height, fps, mbps).await,
+            ceiling_said(&state, height, fps, mbps),
+        ),
     }
+}
+
+/// The answer to `bitrate`: the ceiling, what a stream now costs, and the streams it allows.
+fn ceiling_said(state: &CampState, height: u32, fps: u32, mbps: Option<u32>) -> String {
+    let mut changed = state.stream_ceilings.clone();
+    changed.retain(|c| (c.height, c.fps) != (height, fps));
+    changed.push(oc_proto::StreamCeiling {
+        height,
+        fps,
+        mbps: mbps.unwrap_or_else(|| oc_proto::default_ceiling(height, fps)),
+    });
+    let ceilings = oc_proto::Ceilings::with(&changed);
+    let upload_mbps = state.upload_mbps;
+    let mbps = ceilings.mbps(height, fps);
+    let ceilings = &ceilings;
+    let cost = ceilings.stream_mbps();
+    let streams = streams_at_once(oc_proto::stream_limit(upload_mbps, ceilings));
+    oc_i18n::trf!(
+        "{height}p{fps}: до {mbps} Мбит/с; стрим стоит серверу {cost} Мбит/с, {streams}",
+        "{height}p{fps}: up to {mbps} Mbit/s; a stream costs the server {cost} Mbit/s, {streams}"
+    )
 }
 
 /// The answer to `open` / `invite-only`.
@@ -468,8 +510,8 @@ fn open_said(open: bool) -> &'static str {
 }
 
 /// The answer to `upload`: the speed and the streams it allows.
-fn upload_said(mbps: Option<u32>) -> String {
-    let streams = streams_at_once(oc_proto::stream_limit(mbps));
+fn upload_said(mbps: Option<u32>, ceilings: &oc_proto::Ceilings) -> String {
+    let streams = streams_at_once(oc_proto::stream_limit(mbps, ceilings));
     match mbps {
         Some(mbps) => oc_i18n::trf!(
             "отдача {mbps} Мбит/с: {streams}",
@@ -674,6 +716,7 @@ mod tests {
             open: false,
             chats: std::collections::BTreeMap::new(),
             upload_mbps: None,
+            stream_ceilings: Vec::new(),
         }
     }
 

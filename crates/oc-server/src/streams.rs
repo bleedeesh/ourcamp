@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use oc_proto::{stream_limit, CampState};
+use oc_proto::CampState;
 
 /// How long a given place waits for its stream to show in presence. Starting takes a
 /// second or two, a presence poll up to two more; the rest is slack.
@@ -25,7 +25,7 @@ impl StreamPlaces {
     /// Gives `user_id` a place, or the limit when there is none left. Someone already
     /// streaming keeps theirs: switching to another window is no new stream.
     pub(crate) fn take(&self, user_id: &str, state: &CampState, now: Instant) -> Result<(), u32> {
-        let limit = stream_limit(state.upload_mbps);
+        let limit = state.stream_limit();
         let streaming: HashSet<&str> = state
             .presence
             .iter()

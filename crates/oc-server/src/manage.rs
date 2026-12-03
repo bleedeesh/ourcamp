@@ -41,6 +41,8 @@ pub enum ManageError {
     NotACampfire,
     /// LiveKit refused the voice part of the action.
     LiveKit(RoomError),
+    /// A ceiling of stream bitrate that is not among the choices for its quality (ADR-0122).
+    BadCeiling,
 }
 
 impl fmt::Display for ManageError {
@@ -54,6 +56,7 @@ impl fmt::Display for ManageError {
             Self::NotInVoice => write!(f, "the member is not in voice"),
             Self::NotACampfire => write!(f, "only campfires have voice"),
             Self::LiveKit(e) => write!(f, "{e}"),
+            Self::BadCeiling => write!(f, "not a ceiling the server offers for that quality"),
         }
     }
 }
@@ -195,6 +198,25 @@ impl Manager {
     /// [`ManageError::Store`].
     pub async fn set_upload(&self, mbps: Option<u32>) -> Result<(), ManageError> {
         self.change(move |s| Ok(s.set_upload(mbps)?)).await
+    }
+
+    /// Sets the ceiling of stream bitrate for a quality (ADR-0122); `None` goes back to the
+    /// default. Apps stream by it, and the limit of streams follows it.
+    ///
+    /// # Errors
+    /// [`ManageError::BadCeiling`], [`ManageError::Store`].
+    pub async fn set_ceiling(
+        &self,
+        height: u32,
+        fps: u32,
+        mbps: Option<u32>,
+    ) -> Result<(), ManageError> {
+        let known = oc_proto::STREAM_QUALITIES.contains(&(height, fps));
+        if !known || mbps.is_some_and(|mbps| !oc_proto::is_ceiling_choice(height, fps, mbps)) {
+            return Err(ManageError::BadCeiling);
+        }
+        self.change(move |s| Ok(s.set_ceiling(height, fps, mbps)?))
+            .await
     }
 
     /// Renames the camp.

@@ -3,22 +3,36 @@ import { test } from "node:test";
 
 import {
   crowd,
+  ceilingCostText,
+  ceilingEntries,
   demoStreamLimit,
+  demoStreamMbps,
   headline,
   loadLine,
   nameProblem,
   plural,
+  qualityName,
   rate,
   STARTING,
   streamLimitText,
   UPLOAD_CHOICES,
   uploadEntries,
   voice,
+  type CeilingRow,
   type Load,
   type Member,
 } from "./status.ts";
 
-const UNSET: Load = { streams: 0, sentKbps: null, receivedKbps: null, uploadMbps: null, streamLimit: 2, uploadTight: false };
+const UNSET: Load = {
+  streams: 0,
+  sentKbps: null,
+  receivedKbps: null,
+  uploadMbps: null,
+  streamLimit: 2,
+  uploadTight: false,
+  ceilings: [],
+  streamMbps: 65,
+};
 
 const member = (name: string, campfire: string | null = null): Member => ({
   userId: name,
@@ -96,6 +110,22 @@ test("the demo counts the stream limit as the camp does (oc_proto::stream_limit)
     [1, 1, 1, 1, 2, 3, 6, 10],
   );
   assert.equal(demoStreamLimit(null), 2);
+  // As `oc_proto`'s test: 1440p60 at 70 costs 128, 300 Mbit/s carry one; at 20, 1080p60's 25 costs 47.
+  const row = (height: number, fps: number, mbps: number): CeilingRow => ({ height, fps, mbps, defaultMbps: mbps, choices: [mbps] });
+  assert.equal(demoStreamMbps([row(1080, 60, 25), row(1440, 60, 70)]), 128);
+  assert.equal(demoStreamLimit(300, 128), 1);
+  assert.equal(demoStreamMbps([row(1080, 60, 25), row(1440, 60, 20)]), 47);
+  assert.equal(demoStreamLimit(300, 47), 4);
+});
+
+test("each quality lists its choices, the default marked", () => {
+  const row: CeilingRow = { height: 1440, fps: 60, mbps: 50, defaultMbps: 35, choices: [20, 25, 35, 50, 70] };
+  assert.equal(qualityName(row), "1440p · 60 fps");
+  assert.deepEqual(ceilingEntries(row).slice(2, 4), [
+    { value: "35", label: "35 Мбит/с · по умолчанию" },
+    { value: "50", label: "50 Мбит/с" },
+  ]);
+  assert.match(ceilingCostText({ ...UNSET, streamMbps: 92 }), /^Стрим стоит серверу 92 Мбит\/с/);
 });
 
 test("the upload list starts with not given, and the text says what it allows", () => {
