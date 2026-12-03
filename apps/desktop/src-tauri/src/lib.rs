@@ -184,6 +184,7 @@ fn commands() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         commands::sound_set_talk_key,
         commands::sound_set_mute_key,
         commands::sound_set_processing,
+        commands::sound_set_noise_strength,
         commands::sound_set_cues,
         commands::sound_mic_check,
         commands::sound_mic_input,

@@ -14,7 +14,7 @@ import {
   talkKeyFromPress,
   thresholdLabel,
 } from "../../domain/sound.ts";
-import type { Hotkey, MicMode, SoundApi, SoundSettings, TalkKey } from "../../engine/sound-api.ts";
+import type { Hotkey, MicMode, NoiseStrength, SoundApi, SoundSettings, TalkKey } from "../../engine/sound-api.ts";
 import { tr } from "@ourcamp/ui/i18n.ts";
 
 /** How often the bar asks for the level: the rate levels go by everywhere (~20 Hz). */
@@ -22,6 +22,10 @@ const METER_EVERY_MS = 50;
 
 const voiceMode = (): { value: MicMode; label: string } => ({ value: "voice", label: tr("Голосом", "By voice") });
 const keyMode = (): { value: MicMode; label: string } => ({ value: "key", label: tr("Пока зажата клавиша", "While a key is held") });
+const strengths = (): { value: NoiseStrength; label: string }[] => [
+  { value: "full", label: tr("Полное", "Full") },
+  { value: "gentle", label: tr("Мягкое", "Gentle") },
+];
 
 const talkFromKey = (e: KeyboardEvent) => talkKeyFromPress(e.code, e.keyCode);
 const talkFromMouse = (e: MouseEvent) => talkKeyFromMouse(e.button);
@@ -289,6 +293,27 @@ export function SoundTab({ api }: { api: SoundApi }) {
             on={sound.noiseSuppression}
             onChange={(on) => void choose(api.setProcessing(on, sound.echoCancellation))}
           />
+          {sound.noiseSuppression && (
+            <>
+              <span id="settings-noise-strength" className="field__label">
+                {tr("Сила шумоподавления", "Noise suppression strength")}
+              </span>
+              <Select
+                labelledBy="settings-noise-strength"
+                value={sound.noiseStrength}
+                options={strengths()}
+                onChange={(strength) => void choose(api.setNoiseStrength(strength))}
+              />
+              <p className="settings-section__note">
+                {sound.noiseStrength === "gentle"
+                  ? tr(
+                      "Фон приглушается, но слышен еле-еле, а голос звучит естественнее.",
+                      "Background is turned down but still faintly there, and the voice sounds more natural.",
+                    )
+                  : tr("Убирает фон целиком: клавиатуру, вентилятор, хлопки.", "Removes background entirely: keyboard, fan, claps.")}
+              </p>
+            </>
+          )}
           <Switch
             name={tr("Эхоподавление", "Echo cancellation")}
             on={sound.echoCancellation}

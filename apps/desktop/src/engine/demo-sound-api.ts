@@ -1,4 +1,4 @@
-import type { CueSettings, Hotkey, MicInput, MicMode, SoundApi, SoundSettings, TalkKey } from "./sound-api.ts";
+import type { CueSettings, Hotkey, MicInput, MicMode, NoiseStrength, SoundApi, SoundSettings, TalkKey } from "./sound-api.ts";
 
 /** Sound settings for looking at the layout in a browser: nothing plays. */
 export class DemoSoundApi implements SoundApi {
@@ -16,6 +16,7 @@ export class DemoSoundApi implements SoundApi {
     muteKey: null,
     talkKeyWorks: true,
     noiseSuppression: true,
+    noiseStrength: "full",
     cues: {
       micOff: true,
       micOn: true,
@@ -70,6 +71,11 @@ export class DemoSoundApi implements SoundApi {
 
   setProcessing(noiseSuppression: boolean, echoCancellation: boolean): Promise<SoundSettings> {
     this.state = { ...this.state, noiseSuppression, echoCancellation };
+    return this.settings();
+  }
+
+  setNoiseStrength(noiseStrength: NoiseStrength): Promise<SoundSettings> {
+    this.state = { ...this.state, noiseStrength };
     return this.settings();
   }
 

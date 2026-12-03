@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { subscribe } from "@ourcamp/ui/tauri-events.ts";
-import type { CueSettings, Hotkey, MicInput, MicMode, SoundApi, SoundSettings, TalkKey } from "./sound-api.ts";
+import type { CueSettings, Hotkey, MicInput, MicMode, NoiseStrength, SoundApi, SoundSettings, TalkKey } from "./sound-api.ts";
 
 /** Event emitted by `src-tauri/src/lib.rs` (`SOUND_EVENT`). */
 const SOUND_EVENT = "sound://changed";
@@ -41,6 +41,10 @@ export class TauriSoundApi implements SoundApi {
 
   setProcessing(noiseSuppression: boolean, echoCancellation: boolean): Promise<SoundSettings> {
     return invoke("sound_set_processing", { noiseSuppression, echoCancellation });
+  }
+
+  setNoiseStrength(strength: NoiseStrength): Promise<SoundSettings> {
+    return invoke("sound_set_noise_strength", { strength });
   }
 
   setCues(cues: CueSettings): Promise<SoundSettings> {

@@ -1,4 +1,4 @@
-//! Microphone pipeline: capture → APM (AEC3 + noise suppression + AGC) → LiveKit.
+//! Microphone pipeline: capture → APM (AEC3 + AGC) → noise suppression → LiveKit.
 //!
 //! One thread owns the capture stream and the APM. Every 10 ms frame it first feeds
 //! the APM everything the speakers played since the last frame (the mixer's
@@ -85,27 +85,35 @@ impl LocalLevel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Processing {
     noise_suppression: bool,
+    /// The suppressor leaves some of the room (ADR-0123).
+    gentle: bool,
     echo_cancellation: bool,
 }
 
-/// Echo cancellation → noise suppression → gain control, in that order (ADR-0008). The suppressor
-/// stands between two modules: the SDK offers no way into the middle of one. The SDK also chooses
-/// a module's settings only when creating it, so new settings mean a new chain.
+/// Echo cancellation → gain control → noise suppression (ADR-0123; ADR-0008 had the gain last).
+/// The model hears quiet speech only once it is raised: below about −52 dBFS of speech it takes
+/// the voice for silence and cuts it whole. One module does the echo, the high pass filter that
+/// always works (ADR-0009) and the gain; where the model cannot work, WebRTC's suppressor too,
+/// which the module runs before its gain. There is only ever one suppressor (ADR-0008). The SDK
+/// chooses a module's settings only when creating it, so most new settings mean a new chain.
 struct Chain {
     processing: Processing,
-    /// The echo cancellation and the high pass filter, which always works (ADR-0009). Where the
-    /// model cannot work, WebRTC's suppressor too: there is only ever one (ADR-0008).
-    first: AudioProcessingModule,
+    module: AudioProcessingModule,
     denoiser: Option<Denoiser>,
-    gain: AudioProcessingModule,
     rate: i32,
     scratch: Vec<f32>,
 }
 
 impl Chain {
     fn new(processing: Processing, rate: u32) -> Self {
+        Self::with_gain(processing, rate, true)
+    }
+
+    /// Without the gain control the tests see what the suppression takes away: the gain would
+    /// raise what is left and hide it.
+    fn with_gain(processing: Processing, rate: u32, gain: bool) -> Self {
         let denoiser = (processing.noise_suppression && rate == denoise::RATE)
-            .then(Denoiser::new)
+            .then(|| Denoiser::new(processing.gentle))
             .and_then(|made| {
                 made.map_err(|e| eprintln!("[oc-voice] suppressor: {e}"))
                     .ok()
@@ -113,17 +121,32 @@ impl Chain {
         let webrtc_suppressor = processing.noise_suppression && denoiser.is_none();
         Self {
             processing,
-            first: AudioProcessingModule::new(
+            module: AudioProcessingModule::new(
                 processing.echo_cancellation,
-                false,
+                gain,
                 true,
                 webrtc_suppressor,
             ),
             denoiser,
-            gain: AudioProcessingModule::new(false, true, false, false),
             rate: i32::try_from(rate).unwrap_or(i32::MAX),
             scratch: vec![0.0; (rate / 100) as usize],
         }
+    }
+
+    /// Takes `wanted` without a new chain where it can: the strength of the model changes on the
+    /// fly, so nothing restarts its adaptation. False: a new chain is needed.
+    fn adjust(&mut self, wanted: Processing) -> bool {
+        let same_modules = Processing {
+            gentle: self.processing.gentle,
+            ..wanted
+        } == self.processing;
+        if same_modules {
+            if let Some(denoiser) = self.denoiser.as_mut() {
+                denoiser.set_gentle(wanted.gentle);
+            }
+            self.processing = wanted;
+        }
+        same_modules
     }
 
     /// What the loudspeakers just played. Without the echo cancellation it has no use.
@@ -131,15 +154,14 @@ impl Chain {
         if !self.processing.echo_cancellation {
             return Ok(());
         }
-        self.first
+        self.module
             .process_reverse_stream(&mut reference.i16, reference.rate_i32, 1)
             .map_err(|e| e.message)
     }
 
-    /// Everything but the gain control, which would raise what is left and hide the rest.
-    fn clean(&mut self, mic: &mut Frame, delay_ms: i32) -> Result<(), String> {
-        let _ = self.first.set_stream_delay_ms(delay_ms);
-        self.first
+    fn process(&mut self, mic: &mut Frame, delay_ms: i32) -> Result<(), String> {
+        let _ = self.module.set_stream_delay_ms(delay_ms);
+        self.module
             .process_stream(&mut mic.i16, self.rate, 1)
             .map_err(|e| e.message)?;
         if let Some(denoiser) = self.denoiser.as_mut() {
@@ -149,13 +171,6 @@ impl Chain {
         }
         Ok(())
     }
-
-    fn process(&mut self, mic: &mut Frame, delay_ms: i32) -> Result<(), String> {
-        self.clean(mic, delay_ms)?;
-        self.gain
-            .process_stream(&mut mic.i16, self.rate, 1)
-            .map_err(|e| e.message)
-    }
 }
 
 /// How the microphone is set, from the settings and the key. One for the engine's life: every
@@ -163,6 +178,7 @@ impl Chain {
 #[derive(Debug)]
 pub struct MicControl {
     noise_suppression: AtomicBool,
+    gentle: AtomicBool,
     echo_cancellation: AtomicBool,
     key_mode: AtomicBool,
     /// The talk key's code; 0 is none, no key has it.
@@ -174,6 +190,7 @@ impl Default for MicControl {
     fn default() -> Self {
         Self {
             noise_suppression: AtomicBool::new(true),
+            gentle: AtomicBool::new(false),
             echo_cancellation: AtomicBool::new(true),
             key_mode: AtomicBool::new(false),
             talk_key: AtomicU16::new(0),
@@ -190,9 +207,15 @@ impl MicControl {
             .store(echo_cancellation, Ordering::Relaxed);
     }
 
+    /// The suppressor leaves some of the room (ADR-0123).
+    pub fn set_gentle(&self, gentle: bool) {
+        self.gentle.store(gentle, Ordering::Relaxed);
+    }
+
     fn processing(&self) -> Processing {
         Processing {
             noise_suppression: self.noise_suppression.load(Ordering::Relaxed),
+            gentle: self.gentle.load(Ordering::Relaxed),
             echo_cancellation: self.echo_cancellation.load(Ordering::Relaxed),
         }
     }
@@ -539,9 +562,9 @@ fn run(
 
         while voice.available(&mut capture.samples) >= mic.len() {
             // A switch in the settings: a new chain starts its adaptation over, and that is
-            // heard for a moment only when someone flips it.
+            // heard for a moment only when someone flips it. The strength needs none.
             let wanted = shared.control.processing();
-            if wanted != chain.processing {
+            if wanted != chain.processing && !chain.adjust(wanted) {
                 chain = Chain::new(wanted, VOICE_RATE);
             }
 
@@ -708,7 +731,7 @@ mod tests {
     /// dBFS. `echo`: the noise is what a loudspeaker plays, and the microphone hears it 50 ms later.
     fn level_after(processing: Processing, rate: u32, echo: bool) -> f32 {
         const ECHO_FRAMES: usize = 5;
-        let mut chain = Chain::new(processing, rate);
+        let mut chain = Chain::with_gain(processing, rate, false);
         let mut noise = 0x1234_5678_u32;
         let mut played = vec![vec![0_i16; (rate / 100) as usize]; ECHO_FRAMES + 1];
         let mut mic = Frame::new(rate);
@@ -729,7 +752,7 @@ mod tests {
                 chain.reference(&mut reference).unwrap();
                 mic.i16.copy_from_slice(&played[(index + 1) % played.len()]);
             }
-            chain.clean(&mut mic, 50).unwrap();
+            chain.process(&mut mic, 50).unwrap();
             if index >= 900 {
                 out.extend(mic.i16.iter().map(|&s| f32::from(s) / 32_768.0));
             }
@@ -741,6 +764,7 @@ mod tests {
     fn the_noise_switch_reaches_the_model() {
         let with = |noise_suppression| Processing {
             noise_suppression,
+            gentle: false,
             echo_cancellation: false,
         };
         let on = level_after(with(true), denoise::RATE, false);
@@ -752,6 +776,7 @@ mod tests {
     fn where_the_model_cannot_work_webrtc_suppresses() {
         let with = |noise_suppression| Processing {
             noise_suppression,
+            gentle: false,
             echo_cancellation: false,
         };
         assert!(Chain::new(with(true), 16_000).denoiser.is_none());
@@ -766,11 +791,119 @@ mod tests {
     fn the_echo_switch_reaches_the_module() {
         let with = |echo_cancellation| Processing {
             noise_suppression: false,
+            gentle: false,
             echo_cancellation,
         };
         let on = level_after(with(true), denoise::RATE, true);
         let off = level_after(with(false), denoise::RATE, true);
         assert!(on < off - 6.0, "with {on} dB, without {off} dB");
+    }
+
+    /// Something close enough to speech for the networks that look for it: a voice whose pitch
+    /// wanders, vowels that change every syllable (three formants each), a hiss between words.
+    fn speech(seconds: usize) -> Vec<f32> {
+        use crate::voice::denoise::tests::noise;
+        use std::f32::consts::TAU;
+        // a, i, u, e, o: the first three formants, Hz.
+        const VOWELS: [[f32; 3]; 5] = [
+            [730.0, 1090.0, 2440.0],
+            [270.0, 2290.0, 3010.0],
+            [300.0, 870.0, 2240.0],
+            [530.0, 1840.0, 2480.0],
+            [570.0, 840.0, 2410.0],
+        ];
+        let rate = 48_000.0;
+        let mut phase = 0.0_f32;
+        (0..seconds * 48_000)
+            .map(|i| {
+                let t = i as f32 / rate;
+                let syllable = (t / 0.22) as usize;
+                let within = (t / 0.22).fract();
+                // Every fifth syllable is a pause with a hiss at its start, like an "s".
+                if syllable % 5 == 4 {
+                    return if within < 0.4 { 0.02 * noise(i) } else { 0.0 };
+                }
+                let pitch = 120.0 + 25.0 * (TAU * 0.6 * t).sin() + 10.0 * (TAU * 2.3 * t).sin();
+                phase = (phase + pitch / rate).fract();
+                let formants = VOWELS[(syllable * 3 + syllable / 5) % VOWELS.len()];
+                let envelope = (std::f32::consts::PI * within).sin().powf(0.6);
+                let tone: f32 = (1..=30)
+                    .map(|k| {
+                        let f = k as f32 * pitch;
+                        let shape: f32 = formants
+                            .iter()
+                            .zip([1.0, 0.5, 0.25])
+                            .map(|(&fm, gain)| gain / (1.0 + ((f - fm) / 90.0).powi(2)))
+                            .sum();
+                        shape * (TAU * k as f32 * phase).sin() / k as f32
+                    })
+                    .sum();
+                0.3 * envelope * tone
+            })
+            .collect()
+    }
+
+    /// Ten seconds of [`speech`] `db` quieter, through the chain; the level of the last four, dBFS.
+    /// The gain takes seconds to find a voice, as it would at the start of a call.
+    fn quiet_voice_after(gain: bool, db: f32) -> f32 {
+        let processing = Processing {
+            noise_suppression: true,
+            gentle: false,
+            echo_cancellation: false,
+        };
+        let speech = speech(10);
+        let mut chain = Chain::with_gain(processing, denoise::RATE, gain);
+        let scale = 10_f32.powf(-db / 20.0);
+        let mut mic = Frame::new(denoise::RATE);
+        let mut out = Vec::new();
+        for (index, chunk) in speech.as_chunks::<480>().0.iter().enumerate() {
+            for (sample, x) in mic.f32.iter_mut().zip(chunk) {
+                *sample = x * scale;
+            }
+            f32_to_i16(&mic.f32, &mut mic.i16);
+            chain.process(&mut mic, 0).unwrap();
+            if index >= 600 {
+                out.extend(mic.i16.iter().map(|&s| f32::from(s) / 32_768.0));
+            }
+        }
+        rms_dbfs(&out)
+    }
+
+    /// The model takes a quiet voice for silence and cuts it whole; the gain before it raises
+    /// the voice to where the model hears it (ADR-0123).
+    #[test]
+    fn a_quiet_voice_is_raised_before_the_model_and_kept() {
+        let kept = quiet_voice_after(true, 30.0);
+        let cut = quiet_voice_after(false, 30.0);
+        // The voice goes in at about −55 dBFS; with the gain first it comes out near −33.
+        assert!(kept > -40.0, "with the gain first {kept} dB");
+        assert!(cut < -80.0, "without it {cut} dB");
+    }
+
+    /// Only the strength changes on the fly; anything else needs a new chain.
+    #[test]
+    fn the_strength_needs_no_new_chain() {
+        let full = Processing {
+            noise_suppression: true,
+            gentle: false,
+            echo_cancellation: true,
+        };
+        let mut chain = Chain::new(full, denoise::RATE);
+        let gentle = Processing {
+            gentle: true,
+            ..full
+        };
+        assert!(chain.adjust(gentle));
+        assert_eq!(chain.processing, gentle);
+        assert!(!chain.adjust(Processing {
+            echo_cancellation: false,
+            ..gentle
+        }));
+        assert!(!chain.adjust(Processing {
+            noise_suppression: false,
+            ..gentle
+        }));
+        assert_eq!(chain.processing, gentle, "left for a new chain");
     }
 
     #[test]
@@ -780,11 +913,14 @@ mod tests {
             control.processing(),
             Processing {
                 noise_suppression: true,
+                gentle: false,
                 echo_cancellation: true,
             }
         );
         control.set_processing(false, true);
+        control.set_gentle(true);
         assert!(!control.processing().noise_suppression);
+        assert!(control.processing().gentle);
         assert!(control.processing().echo_cancellation);
     }
 
