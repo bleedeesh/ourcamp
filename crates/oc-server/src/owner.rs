@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
-use oc_proto::{stream_limit, CampState, ChannelKind, Role};
+use oc_proto::{CampState, ChannelKind, Role};
 use oc_server::control::{role_name, streams_at_once, Command, ControlClient};
 
 pub const HELP: &str = "\
@@ -22,6 +22,8 @@ Owner's commands — to the camp running in --data DIR:
   move WHO CHANNEL                move someone in voice to a voice channel
   open / invite-only              anyone with the address may come in / invites only
   upload MBIT / upload unset      upload you give the server, Mbit/s: sets the limit of streams
+  bitrate QUALITY MBIT|default    ceiling of stream bitrate, e.g. `bitrate 1440p60 50`
+                                  (`status` lists the qualities and what each may be)
 WHO and CHANNEL: a name (any case) or an id from `status`.
 ";
 
@@ -49,6 +51,43 @@ fn upload(word: &str) -> Result<Option<u32>, String> {
     match word.parse::<u32>() {
         Ok(mbps) if mbps > 0 => Ok(Some(mbps)),
         _ => Err(format!("upload {word}: Mbit/s as a whole number, or unset")),
+    }
+}
+
+/// `1440p60 50` → the quality and its ceiling; `default` goes back to the default (ADR-0122).
+fn bitrate(quality: &str, value: &str) -> Result<Command, String> {
+    let (height, fps) = quality
+        .split_once('p')
+        .and_then(|(h, f)| Some((h.parse::<u32>().ok()?, f.parse::<u32>().ok()?)))
+        .filter(|q| oc_proto::STREAM_QUALITIES.contains(q))
+        .ok_or_else(|| {
+            let all: Vec<String> = oc_proto::STREAM_QUALITIES
+                .iter()
+                .map(|(h, f)| format!("{h}p{f}"))
+                .collect();
+            format!("bitrate {quality}: one of {}", all.join(", "))
+        })?;
+    if value == "default" {
+        return Ok(Command::Bitrate {
+            height,
+            fps,
+            mbps: None,
+        });
+    }
+    let choices = oc_proto::ceiling_choices(height, fps);
+    match value.parse::<u32>() {
+        Ok(mbps) if choices.contains(&mbps) => Ok(Command::Bitrate {
+            height,
+            fps,
+            mbps: Some(mbps),
+        }),
+        _ => {
+            let listed: Vec<String> = choices.iter().map(u32::to_string).collect();
+            Err(format!(
+                "bitrate {quality} {value}: {} Mbit/s, or default",
+                listed.join(", ")
+            ))
+        }
     }
 }
 
@@ -115,6 +154,7 @@ pub fn parse(words: &[String]) -> Result<Option<Owner>, String> {
         Some("upload") => Command::Upload {
             mbps: upload(&one(1, "MBIT or unset")?)?,
         },
+        Some("bitrate") => bitrate(&one(1, "QUALITY")?, &one(2, "MBIT or default")?)?,
         _ => return Ok(None),
     };
     Ok(Some(Owner::Do(command)))
@@ -131,11 +171,18 @@ fn describe(state: &CampState, link: &str) -> String {
     } else {
         oc_i18n::tr!("по приглашению", "invite-only")
     };
-    let streams = streams_at_once(stream_limit(state.upload_mbps));
+    let streams = streams_at_once(state.stream_limit());
+    let ceilings = state.ceilings();
+    let rows: Vec<String> = oc_proto::STREAM_QUALITIES
+        .iter()
+        .map(|&(h, f)| format!("{h}p{f} {}", ceilings.mbps(h, f)))
+        .collect();
+    let cost = ceilings.stream_mbps();
     let mut out = oc_i18n::trf!(
-        "«{}» · {access}\n{upload}: {streams}\nСсылка: {link}\n\nКаналы:\n",
-        "“{}” · {access}\n{upload}: {streams}\nLink: {link}\n\nChannels:\n",
+        "«{}» · {access}\n{upload}: {streams}\nБитрейт стримов, Мбит/с: {} (стрим стоит серверу {cost})\nСсылка: {link}\n\nКаналы:\n",
+        "“{}” · {access}\n{upload}: {streams}\nStream bitrate, Mbit/s: {} (a stream costs the server {cost})\nLink: {link}\n\nChannels:\n",
         state.name,
+        rows.join(" · "),
     );
     for c in &state.channels {
         let kind = match (c.kind, c.afk) {
@@ -258,6 +305,22 @@ mod tests {
         assert_eq!(command("invite-only"), Command::Open { open: false });
         assert_eq!(command("upload 100"), Command::Upload { mbps: Some(100) });
         assert_eq!(command("upload unset"), Command::Upload { mbps: None });
+        assert_eq!(
+            command("bitrate 1440p60 50"),
+            Command::Bitrate {
+                height: 1440,
+                fps: 60,
+                mbps: Some(50)
+            }
+        );
+        assert_eq!(
+            command("bitrate 720p30 default"),
+            Command::Bitrate {
+                height: 720,
+                fps: 30,
+                mbps: None
+            }
+        );
     }
 
     #[test]
@@ -274,6 +337,15 @@ mod tests {
             .unwrap_err()
             .contains("whole number"));
         assert!(parse(&words("upload")).unwrap_err().contains("MBIT"));
+        assert!(parse(&words("bitrate 1440p60 36"))
+            .unwrap_err()
+            .contains("20, 25, 35, 50, 70 Mbit/s, or default"));
+        assert!(parse(&words("bitrate 900p60 10"))
+            .unwrap_err()
+            .contains("one of 720p30"));
+        assert!(parse(&words("bitrate 1440p60"))
+            .unwrap_err()
+            .contains("MBIT"));
         assert_eq!(parse(&words("serve")).unwrap(), None, "not a command word");
         assert_eq!(parse(&[]).unwrap(), None);
     }

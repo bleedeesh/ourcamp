@@ -70,22 +70,22 @@ pub struct StreamQuality {
     pub height: u32,
     /// 30 or 60.
     pub fps: u32,
+    /// The camp's ceilings of bitrate (ADR-0122): not from the window, the app puts in those of
+    /// the camp it streams to; the defaults until then.
+    #[serde(skip, default = "default_ceilings")]
+    pub ceilings: oc_proto::Ceilings,
 }
 
-/// The most bits per second for a quality. Less goes out when `WebRTC` finds less room on
-/// the link. What game streaming with a low-latency hardware encoder takes for a picture
-/// like the source's (ADR-0119): `GeForce NOW` and Parsec give 25–30 for 1080p60.
+const fn default_ceilings() -> oc_proto::Ceilings {
+    oc_proto::Ceilings::DEFAULT
+}
+
+/// The most bits per second for a quality: the camp's ceiling (ADR-0122), by default what game
+/// streaming with a low-latency hardware encoder takes (ADR-0119). Less goes out when `WebRTC`
+/// finds less room on the link.
 #[must_use]
 pub const fn bitrate(quality: StreamQuality) -> u32 {
-    let high_rate = quality.fps >= 60;
-    match (quality.height, high_rate) {
-        (1440.., true) => 35_000_000,
-        (1440.., false) => 20_000_000,
-        (1080.., true) => 25_000_000,
-        (1080.., false) => 12_000_000,
-        (_, true) => 10_000_000,
-        (_, false) => 6_000_000,
-    }
+    quality.ceilings.bits(quality.height, quality.fps)
 }
 
 /// A ceiling to try by eye instead of the table: `OC_STREAM_BITRATE=20` (Мбит/с), debug builds
@@ -155,16 +155,20 @@ pub struct QualityOption {
     pub bitrate: u32,
 }
 
-/// What the window "Начать стрим" offers: the table has one home, here.
+/// What the window "Начать стрим" offers, under the camp's `ceilings` (ADR-0122).
 #[must_use]
-pub fn quality_options() -> Vec<QualityOption> {
+pub fn quality_options(ceilings: oc_proto::Ceilings) -> Vec<QualityOption> {
     [720, 1080, 1440]
         .into_iter()
         .flat_map(|height| {
             [30, 60].map(|fps| QualityOption {
                 height,
                 fps,
-                bitrate: bitrate(StreamQuality { height, fps }),
+                bitrate: bitrate(StreamQuality {
+                    height,
+                    fps,
+                    ceilings,
+                }),
             })
         })
         .collect()

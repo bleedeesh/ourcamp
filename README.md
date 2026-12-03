@@ -42,7 +42,7 @@ Show a game, a film or your desktop to everyone in the channel. Friends click **
 in their own window while you all keep talking.
 
 - **Up to 1440p at 60 fps:** 720p, 1080p or 1440p at 30 or 60 fps; 1080p60 by default. Bitrate as in cloud gaming:
-  up to 35 Mbit/s at 1440p60 and 25 at 1080p60.
+  up to 35 Mbit/s at 1440p60 and 25 at 1080p60. The server's owner can change each quality's ceiling.
 - **With sound:** a window streams only that app's sound; a whole screen streams everything except OurCamp, so nobody
   hears the voice chat twice.
 - **Through the server, to everyone:** the streamer sends one picture to the server, and the server hands it to every

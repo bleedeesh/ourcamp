@@ -46,6 +46,49 @@ export interface Load {
   streamLimit: number;
   /** Too little upload for a stream beside voice. */
   uploadTight: boolean;
+  /** The ceilings of stream bitrate, a row a quality (ADR-0122). */
+  ceilings: CeilingRow[];
+  /** What one stream costs the server under them, Mbit/s. */
+  streamMbps: number;
+}
+
+/** One quality's ceiling of stream bitrate and what the owner may pick, from `oc_proto`. */
+export interface CeilingRow {
+  height: number;
+  fps: number;
+  mbps: number;
+  defaultMbps: number;
+  choices: number[];
+}
+
+/** "1440p · 60 fps". */
+export function qualityName(row: CeilingRow): string {
+  return `${row.height}p · ${row.fps} fps`;
+}
+
+/** A row's list: "35 Мбит/с · по умолчанию" for the default. */
+export function ceilingEntries(row: CeilingRow): { value: string; label: string }[] {
+  return row.choices.map((mbps) => {
+    const label = tr(`${mbps} Мбит/с`, `${mbps} Mbit/s`);
+    return {
+      value: String(mbps),
+      label: mbps === row.defaultMbps ? tr(`${label} · по умолчанию`, `${label} · default`) : label,
+    };
+  });
+}
+
+/** What the ceilings cost, under the table (ADR-0122). */
+export function ceilingCostText(load: Load): string {
+  return tr(
+    `Стрим стоит серверу ${load.streamMbps} Мбит/с: самое тяжёлое качество двум зрителям и звук. Выше потолок — чётче картинка, но меньше стримов сразу.`,
+    `A stream costs the server ${load.streamMbps} Mbit/s: the heaviest quality to two viewers, and its sound. A higher ceiling means a sharper picture, but fewer streams at once.`,
+  );
+}
+
+/** `Ceilings::stream_mbps` for the browser demo alone. */
+export function demoStreamMbps(rows: readonly CeilingRow[]): number {
+  const heaviest = Math.max(...rows.map((r) => r.mbps));
+  return Math.ceil((heaviest * 18) / 10) + 2;
 }
 
 /** Upload speeds offered, Mbit/s: the same as `oc_proto::UPLOAD_CHOICES` (ADR-0091). */
@@ -63,10 +106,10 @@ export function uploadEntries(): { value: string; label: string }[] {
  * `oc_proto::stream_limit` for the browser demo alone: the window shows the camp's own
  * figure. Kept equal by the same table in both tests.
  */
-export function demoStreamLimit(uploadMbps: number | null): number {
+export function demoStreamLimit(uploadMbps: number | null, streamMbps = 65): number {
   if (uploadMbps === null) return 2;
   const budget = Math.floor(uploadMbps / 5) * 4;
-  return Math.min(10, Math.max(1, Math.floor(Math.max(0, budget - 8) / 65)));
+  return Math.min(10, Math.max(1, Math.floor(Math.max(0, budget - 8) / streamMbps)));
 }
 
 /** What the chosen speed allows, under the list (ADR-0091). */

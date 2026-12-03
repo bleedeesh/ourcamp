@@ -52,6 +52,11 @@ fn describe(e: &ManageError) -> String {
             "Сохранено, но голосовой сервер не применил это сейчас: {e}",
             "Saved, but the voice server didn’t apply it now: {e}"
         ),
+        ManageError::BadCeiling => oc_i18n::tr!(
+            "Такого потолка для этого качества сервер не предлагает",
+            "The server offers no such ceiling for that quality"
+        )
+        .into(),
     }
 }
 
@@ -80,6 +85,21 @@ pub async fn server_set_upload(
     manager(&host)
         .await?
         .set_upload(mbps)
+        .await
+        .map_err(|e| describe(&e))
+}
+
+/// The ceiling of stream bitrate for a quality (ADR-0122); `None` goes back to the default.
+#[tauri::command]
+pub async fn server_set_ceiling(
+    host: State<'_, Arc<Host>>,
+    height: u32,
+    fps: u32,
+    mbps: Option<u32>,
+) -> Result<(), String> {
+    manager(&host)
+        .await?
+        .set_ceiling(height, fps, mbps)
         .await
         .map_err(|e| describe(&e))
 }

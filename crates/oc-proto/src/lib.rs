@@ -587,6 +587,150 @@ pub struct CampState {
     /// they say. The limit of streams follows from it: [`stream_limit`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub upload_mbps: Option<u32>,
+    /// The ceilings of stream bitrate the owner changed (ADR-0122); the others are
+    /// [`Ceilings::default`]. Apps stream by them, and the limit of streams follows them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stream_ceilings: Vec<StreamCeiling>,
+}
+
+impl CampState {
+    /// The ceilings of stream bitrate in force here (ADR-0122).
+    #[must_use]
+    pub fn ceilings(&self) -> Ceilings {
+        Ceilings::with(&self.stream_ceilings)
+    }
+
+    /// How many streams this camp carries at once: [`stream_limit`].
+    #[must_use]
+    pub fn stream_limit(&self) -> u32 {
+        stream_limit(self.upload_mbps, &self.ceilings())
+    }
+}
+
+/// One quality's ceiling of stream bitrate, as the owner set it (ADR-0122).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StreamCeiling {
+    /// 720, 1080 or 1440.
+    pub height: u32,
+    /// 30 or 60.
+    pub fps: u32,
+    /// Mbit/s.
+    pub mbps: u32,
+}
+
+/// The qualities a stream may have, in the order of the tables below: height and frames a second.
+pub const STREAM_QUALITIES: [(u32, u32); 6] = [
+    (720, 30),
+    (720, 60),
+    (1080, 30),
+    (1080, 60),
+    (1440, 30),
+    (1440, 60),
+];
+
+/// The ceilings when the owner changed nothing, Mbit/s (ADR-0119): what game streaming with a
+/// low-latency hardware encoder takes.
+const DEFAULT_CEILINGS: [u32; 6] = [6, 10, 12, 25, 20, 35];
+
+/// What the owner may pick for each quality, Mbit/s (ADR-0122): from about half the default to
+/// twice it, the default among them.
+const CEILING_CHOICES: [[u32; 5]; 6] = [
+    [3, 4, 6, 9, 12],
+    [5, 8, 10, 15, 20],
+    [6, 9, 12, 18, 25],
+    [12, 18, 25, 35, 50],
+    [10, 15, 20, 30, 40],
+    [20, 25, 35, 50, 70],
+];
+
+/// The row of a quality in the tables: a height between rows goes by the row below it, as does
+/// a rate under 60.
+#[must_use]
+pub const fn quality_row(height: u32, fps: u32) -> usize {
+    let row = match height {
+        ..=1079 => 0,
+        1080..=1439 => 2,
+        _ => 4,
+    };
+    if fps >= 60 {
+        row + 1
+    } else {
+        row
+    }
+}
+
+/// What the owner may pick for a quality, Mbit/s.
+#[must_use]
+pub const fn ceiling_choices(height: u32, fps: u32) -> [u32; 5] {
+    CEILING_CHOICES[quality_row(height, fps)]
+}
+
+/// The ceiling of a quality when the owner changed nothing, Mbit/s.
+#[must_use]
+pub const fn default_ceiling(height: u32, fps: u32) -> u32 {
+    DEFAULT_CEILINGS[quality_row(height, fps)]
+}
+
+/// Whether `mbps` is among [`ceiling_choices`] for the quality: what the camp accepts.
+#[must_use]
+pub fn is_ceiling_choice(height: u32, fps: u32, mbps: u32) -> bool {
+    STREAM_QUALITIES.contains(&(height, fps)) && ceiling_choices(height, fps).contains(&mbps)
+}
+
+/// The ceilings of stream bitrate in force, Mbit/s, for every quality (ADR-0122).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ceilings([u32; 6]);
+
+impl Default for Ceilings {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+impl Ceilings {
+    /// The ceilings when the owner changed nothing (ADR-0119).
+    pub const DEFAULT: Self = Self(DEFAULT_CEILINGS);
+
+    /// The defaults with the owner's changes over them; a row that is no choice is left out,
+    /// as from a newer camp.
+    #[must_use]
+    pub fn with(changed: &[StreamCeiling]) -> Self {
+        let mut rows = DEFAULT_CEILINGS;
+        for c in changed {
+            if is_ceiling_choice(c.height, c.fps, c.mbps) {
+                rows[quality_row(c.height, c.fps)] = c.mbps;
+            }
+        }
+        Self(rows)
+    }
+
+    /// The ceiling of a quality, Mbit/s.
+    #[must_use]
+    pub const fn mbps(&self, height: u32, fps: u32) -> u32 {
+        self.0[quality_row(height, fps)]
+    }
+
+    /// The ceiling of a quality, bit/s: what the encoder is given.
+    #[must_use]
+    pub const fn bits(&self, height: u32, fps: u32) -> u32 {
+        self.mbps(height, fps).saturating_mul(1_000_000)
+    }
+
+    /// The highest ceiling: the most a stream can cost.
+    #[must_use]
+    pub fn heaviest(&self) -> u32 {
+        self.0.into_iter().max().unwrap_or_default()
+    }
+
+    /// What one stream takes from the server, Mbit/s: the heaviest picture at 90 % of its
+    /// ceiling (the rate the encoder keeps to, ADR-0109), to two viewers, and its sound to
+    /// ten (~1.3, ADR-0114, 0119). Each viewer gets the whole picture: a stream with more
+    /// viewers costs more. 65 with the defaults.
+    #[must_use]
+    pub fn stream_mbps(&self) -> u32 {
+        (self.heaviest() * 18).div_ceil(10) + 2
+    }
 }
 
 /// Upload speeds the server window offers, Mbit/s (ADR-0091).
@@ -598,34 +742,25 @@ pub const STREAMS_UNSET: u32 = 2;
 pub const MAX_STREAMS: u32 = 10;
 /// What voice takes, Mbit/s: a channel of 10 without DTX is about 7 (ADR-0008).
 const VOICE_MBPS: u32 = 8;
-/// What one stream takes from the server, Mbit/s: the heaviest picture, 1440p60 at 90 % of
-/// its 35 Mbit/s ceiling, to two viewers, and its sound to ten (~1.3) (ADR-0114, 0119). Each
-/// viewer gets the whole picture: a stream with more viewers costs more.
-const STREAM_MBPS: u32 = 65;
 
 /// How many streams a server may carry at once with `upload_mbps` of upload (ADR-0091):
-/// 80 % of it, less voice, by the cost of a stream; at least one, at most [`MAX_STREAMS`].
+/// 80 % of it, less voice, by the cost of a stream under `ceilings` ([`Ceilings::stream_mbps`],
+/// ADR-0122); at least one, at most [`MAX_STREAMS`].
 #[must_use]
-pub const fn stream_limit(upload_mbps: Option<u32>) -> u32 {
+pub fn stream_limit(upload_mbps: Option<u32>, ceilings: &Ceilings) -> u32 {
     let Some(upload) = upload_mbps else {
         return STREAMS_UNSET;
     };
     let budget = (upload / 5).saturating_mul(4);
-    let streams = budget.saturating_sub(VOICE_MBPS) / STREAM_MBPS;
-    if streams < 1 {
-        1
-    } else if streams > MAX_STREAMS {
-        MAX_STREAMS
-    } else {
-        streams
-    }
+    let streams = budget.saturating_sub(VOICE_MBPS) / ceilings.stream_mbps();
+    streams.clamp(1, MAX_STREAMS)
 }
 
 /// Whether `upload_mbps` is too little for even one stream beside voice: the window warns.
 #[must_use]
-pub const fn upload_is_tight(upload_mbps: Option<u32>) -> bool {
+pub fn upload_is_tight(upload_mbps: Option<u32>, ceilings: &Ceilings) -> bool {
     match upload_mbps {
-        Some(upload) => (upload / 5).saturating_mul(4) < VOICE_MBPS + STREAM_MBPS,
+        Some(upload) => (upload / 5).saturating_mul(4) < VOICE_MBPS + ceilings.stream_mbps(),
         None => false,
     }
 }
@@ -960,6 +1095,11 @@ mod tests {
             open: true,
             chats: BTreeMap::from([("c1".into(), 7)]),
             upload_mbps: Some(100),
+            stream_ceilings: vec![StreamCeiling {
+                height: 1440,
+                fps: 60,
+                mbps: 50,
+            }],
         });
         let json = serde_json::to_value(&event).unwrap();
         assert_eq!(json["type"], "state");
@@ -992,22 +1132,83 @@ mod tests {
         assert_eq!(json["presence"][0]["members"][0]["streaming"], true);
         assert_eq!(json["chats"]["c1"], 7);
         assert_eq!(json["uploadMbps"], 100);
+        assert_eq!(
+            json["streamCeilings"],
+            serde_json::json!([{ "height": 1440, "fps": 60, "mbps": 50 }])
+        );
         assert_eq!(serde_json::from_value::<CampEvent>(json).unwrap(), event);
     }
 
     #[test]
     fn the_stream_limit_follows_the_upload() {
+        let defaults = Ceilings::default();
         let limits: Vec<u32> = UPLOAD_CHOICES
             .iter()
-            .map(|&mbps| stream_limit(Some(mbps)))
+            .map(|&mbps| stream_limit(Some(mbps), &defaults))
             .collect();
         assert_eq!(limits, [1, 1, 1, 1, 2, 3, 6, 10]);
-        assert_eq!(stream_limit(None), STREAMS_UNSET);
-        assert_eq!(stream_limit(Some(0)), 1, "one stream is always allowed");
-        assert_eq!(stream_limit(Some(u32::MAX)), MAX_STREAMS);
-        assert!(upload_is_tight(Some(50)));
-        assert!(!upload_is_tight(Some(100)));
-        assert!(!upload_is_tight(None));
+        assert_eq!(stream_limit(None, &defaults), STREAMS_UNSET);
+        assert_eq!(
+            stream_limit(Some(0), &defaults),
+            1,
+            "one stream is always allowed"
+        );
+        assert_eq!(stream_limit(Some(u32::MAX), &defaults), MAX_STREAMS);
+        assert!(upload_is_tight(Some(50), &defaults));
+        assert!(!upload_is_tight(Some(100), &defaults));
+        assert!(!upload_is_tight(None, &defaults));
+    }
+
+    #[test]
+    fn the_owners_ceilings_set_the_bitrate_and_the_cost_of_a_stream() {
+        let defaults = Ceilings::default();
+        assert_eq!(
+            defaults.stream_mbps(),
+            65,
+            "as before the ceilings could change"
+        );
+        assert_eq!(defaults.bits(1440, 60), 35_000_000);
+        assert_eq!(defaults.mbps(1080, 30), 12);
+        assert_eq!(defaults.mbps(900, 60), 10, "between rows: the row below");
+        for (height, fps) in STREAM_QUALITIES {
+            assert!(
+                ceiling_choices(height, fps).contains(&default_ceiling(height, fps)),
+                "{height}p{fps}: the default is a choice"
+            );
+        }
+        let state = CampState {
+            upload_mbps: Some(300),
+            stream_ceilings: vec![
+                StreamCeiling {
+                    height: 1440,
+                    fps: 60,
+                    mbps: 70,
+                },
+                // Not a choice: from a newer camp, or a broken one.
+                StreamCeiling {
+                    height: 1080,
+                    fps: 60,
+                    mbps: 1000,
+                },
+            ],
+            ..CampState::default()
+        };
+        let ceilings = state.ceilings();
+        assert_eq!(ceilings.mbps(1440, 60), 70);
+        assert_eq!(ceilings.mbps(1080, 60), 25);
+        // 70 at 90 % to two viewers and sound: 128; 300 Mbit/s carries one.
+        assert_eq!(ceilings.stream_mbps(), 128);
+        assert_eq!(state.stream_limit(), 1);
+        let light = Ceilings::with(&[StreamCeiling {
+            height: 1440,
+            fps: 60,
+            mbps: 20,
+        }]);
+        // Now 1080p60 is the heaviest: 25 → 47 a stream, 4 on 300 Mbit/s.
+        assert_eq!(light.stream_mbps(), 47);
+        assert_eq!(stream_limit(Some(300), &light), 4);
+        assert!(!is_ceiling_choice(1440, 60, 36));
+        assert!(!is_ceiling_choice(900, 60, 10), "only the six qualities");
     }
 
     #[test]

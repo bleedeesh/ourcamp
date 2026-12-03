@@ -42,6 +42,7 @@ OurCamp Server для Linux
     sudo ourcamp open                      пускать всех, у кого есть адрес
     sudo ourcamp invite-only               только по приглашению
     sudo ourcamp upload 100                отдача сервера, Мбит/с: из неё предел стримов
+    sudo ourcamp bitrate 1440p60 50        потолок битрейта стрима (default — по умолчанию)
 Все команды: ourcamp --help
 
 Домен с сертификатом Let's Encrypt

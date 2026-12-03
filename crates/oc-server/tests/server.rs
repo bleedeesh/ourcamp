@@ -1992,6 +1992,34 @@ async fn streams_past_the_owners_limit_are_refused() {
     camp.stop().await;
 }
 
+/// The owner's ceilings of stream bitrate reach the apps and set what a stream costs (ADR-0122).
+#[tokio::test]
+async fn the_owners_ceilings_reach_the_apps_and_set_the_limit() {
+    let (camp, client, lena, bob) = camp_with_two().await;
+    let mut events = client.events(&lena).await.unwrap();
+    let manager = camp.running.manager();
+    manager.set_upload(Some(300)).await.unwrap();
+    // 1440p60 at 70: a stream costs 128 Mbit/s, and 300 carry one.
+    manager.set_ceiling(1440, 60, Some(70)).await.unwrap();
+    let state = state_where(&mut events, |s| !s.stream_ceilings.is_empty()).await;
+    assert_eq!(state.ceilings().bits(1440, 60), 70_000_000);
+    assert_eq!(state.stream_limit(), 1);
+    client.take_stream_place(&lena).await.unwrap();
+    let refused = client.take_stream_place(&bob).await.unwrap_err();
+    assert!(
+        matches!(refused, ClientError::Api(ErrorCode::TooManyStreams)),
+        "{refused:?}"
+    );
+    assert!(
+        manager.set_ceiling(1440, 60, Some(36)).await.is_err(),
+        "only the choices"
+    );
+    manager.set_ceiling(1440, 60, None).await.unwrap();
+    state_where(&mut events, |s| s.stream_ceilings.is_empty()).await;
+    client.take_stream_place(&bob).await.unwrap();
+    camp.stop().await;
+}
+
 /// Members' apps tell the camp of their connections, for the owner's log (ADR-0113).
 #[tokio::test]
 async fn members_report_their_link_and_strangers_cannot() {

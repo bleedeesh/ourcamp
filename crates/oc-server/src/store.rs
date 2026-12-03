@@ -86,6 +86,8 @@ pub struct Camp {
     pub open: bool,
     /// Upload the owner gives the server, Mbit/s (ADR-0091).
     pub upload_mbps: Option<u32>,
+    /// Ceilings of stream bitrate the owner changed (ADR-0122).
+    pub stream_ceilings: Vec<oc_proto::StreamCeiling>,
 }
 
 /// What a token is, as far as the server knows.
@@ -338,6 +340,7 @@ impl Store {
             channels,
             open: is_open(&self.conn)?,
             upload_mbps: upload_mbps(&self.conn)?,
+            stream_ceilings: stream_ceilings(&self.conn)?,
         })
     }
 
@@ -370,6 +373,26 @@ impl Store {
             None => self
                 .conn
                 .execute("DELETE FROM meta WHERE key = 'upload_mbps'", [])?,
+        };
+        Ok(())
+    }
+
+    /// The owner's ceiling of stream bitrate for a quality (ADR-0122); `None` or the default
+    /// goes back to the default. Kept in `meta` like the upload, a key a quality.
+    ///
+    /// # Errors
+    /// On database failure.
+    pub fn set_ceiling(&self, height: u32, fps: u32, mbps: Option<u32>) -> StoreResult<()> {
+        let key = format!("{CEILING_KEY}{height}p{fps}");
+        match mbps.filter(|&mbps| mbps != oc_proto::default_ceiling(height, fps)) {
+            Some(mbps) => self.conn.execute(
+                "INSERT INTO meta (key, value) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                [key, mbps.to_string()],
+            )?,
+            None => self
+                .conn
+                .execute("DELETE FROM meta WHERE key = ?1", [key])?,
         };
         Ok(())
     }
@@ -861,10 +884,56 @@ fn upload_mbps(conn: &Connection) -> StoreResult<Option<u32>> {
         .and_then(|v| v.parse().ok()))
 }
 
+/// The start of the `meta` keys of the owner's ceilings: `ceiling:1440p60` (ADR-0122).
+const CEILING_KEY: &str = "ceiling:";
+
+/// The ceilings of stream bitrate the owner changed, in the order of the qualities; a key
+/// that does not read is left out.
+fn stream_ceilings(conn: &Connection) -> StoreResult<Vec<oc_proto::StreamCeiling>> {
+    let mut stmt = conn.prepare("SELECT key, value FROM meta WHERE key LIKE 'ceiling:%'")?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut ceilings: Vec<oc_proto::StreamCeiling> = rows
+        .iter()
+        .filter_map(|(key, value)| {
+            let (height, fps) = key.strip_prefix(CEILING_KEY)?.split_once('p')?;
+            Some(oc_proto::StreamCeiling {
+                height: height.parse().ok()?,
+                fps: fps.parse().ok()?,
+                mbps: value.parse().ok()?,
+            })
+        })
+        .collect();
+    ceilings.sort_by_key(|c| oc_proto::quality_row(c.height, c.fps));
+    Ok(ceilings)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use oc_proto::AvatarFormat;
+
+    #[test]
+    fn the_owners_ceilings_are_kept_and_the_default_is_no_change() {
+        let store = Store::open_in_memory("x").unwrap();
+        let none: [oc_proto::StreamCeiling; 0] = [];
+        assert_eq!(store.camp().unwrap().stream_ceilings, none);
+        store.set_ceiling(1440, 60, Some(50)).unwrap();
+        store.set_ceiling(720, 30, Some(4)).unwrap();
+        let ceiling = |height, fps, mbps| oc_proto::StreamCeiling { height, fps, mbps };
+        assert_eq!(
+            store.camp().unwrap().stream_ceilings,
+            [ceiling(720, 30, 4), ceiling(1440, 60, 50)]
+        );
+        store.set_ceiling(1440, 60, Some(35)).unwrap();
+        store.set_ceiling(720, 30, None).unwrap();
+        assert_eq!(
+            store.camp().unwrap().stream_ceilings,
+            none,
+            "the default is kept as nothing"
+        );
+    }
 
     #[test]
     fn the_owners_upload_is_kept_until_forgotten() {

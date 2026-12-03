@@ -901,10 +901,24 @@ impl Camps {
                     .as_ref()
                     .filter(|live| live.camp_id == id)
                     .and_then(|live| live.state.as_ref())
-                    .map(|state| oc_proto::stream_limit(state.upload_mbps)),
+                    .map(CampState::stream_limit),
             )),
             Err(other) => Err(describe(other)),
         }
+    }
+
+    /// The ceilings of stream bitrate of the open camp (ADR-0122), from its last snapshot; the
+    /// defaults before one, and from a camp older than them.
+    pub fn ceilings(&self) -> oc_proto::Ceilings {
+        let id = self.lock().current.clone();
+        self.last_live
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .filter(|live| Some(&live.camp_id) == id.as_ref())
+            .and_then(|live| live.state.as_ref())
+            .map(CampState::ceilings)
+            .unwrap_or_default()
     }
 
     /// Tells the open camp — the one voice is in — how our connection fares (ADR-0113). Only for

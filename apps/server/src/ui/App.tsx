@@ -25,6 +25,7 @@ import { FriendsLink } from "./FriendsLink.tsx";
 import { LangSwitch } from "./LangSwitch.tsx";
 import { MemberAvatar } from "./MemberAvatar.tsx";
 import { MemberMenu, type MenuAt } from "./MemberMenu.tsx";
+import { BitrateCard } from "./BitrateCard.tsx";
 import { UploadCard } from "./UploadCard.tsx";
 
 function TitleBar() {
@@ -263,6 +264,7 @@ export function App({ api }: { api: ServerApi }) {
             )}
 
             {status.load !== null && <UploadCard load={status.load} api={api} />}
+            {status.load !== null && <BitrateCard load={status.load} api={api} />}
 
             <Channels
               channels={status.channels}

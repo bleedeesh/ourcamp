@@ -88,11 +88,15 @@ pub async fn stream_sources() -> Result<Vec<crate::stream::StreamSource>, String
         .map_err(|e| e.to_string())
 }
 
-/// The qualities a stream can have, with what each costs (ADR-0054).
+/// The qualities a stream can have, with what each costs under the open camp's ceilings
+/// (ADR-0054, 0122).
 #[tauri::command]
-#[must_use]
-pub fn stream_qualities() -> Vec<crate::stream::QualityOption> {
-    crate::stream::quality_options()
+pub fn stream_qualities(
+    camps_state: State<'_, CampsState>,
+) -> Result<Vec<crate::stream::QualityOption>, String> {
+    Ok(crate::stream::quality_options(
+        camps(&camps_state)?.ceilings(),
+    ))
 }
 
 /// Opens the settings window (ADR-0057), or brings it forward. `async`, as all that make windows.
@@ -252,8 +256,14 @@ pub async fn stream_start(
     sound: bool,
 ) -> Result<(), String> {
     let engine = engine(&state)?;
+    let camps = camps(&camps_state)?;
     // The camp's limit of streams (ADR-0091); a stream already going keeps its place.
-    camps(&camps_state)?.take_stream_place().await?;
+    camps.take_stream_place().await?;
+    // Its ceilings of bitrate (ADR-0122), as the place was given by them.
+    let quality = crate::stream::StreamQuality {
+        ceilings: camps.ceilings(),
+        ..quality
+    };
     engine
         .start_stream(kind, id, quality, sound)
         .await

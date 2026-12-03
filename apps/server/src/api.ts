@@ -3,7 +3,25 @@ import { tr } from "@ourcamp/ui/i18n.ts";
 import { subscribe } from "@ourcamp/ui/tauri-events.ts";
 
 import type { AddressChoice, Reach } from "./address.ts";
-import { demoStreamLimit, STARTING, type Channel, type Role, type ServerStatus } from "./status.ts";
+import {
+  demoStreamLimit,
+  demoStreamMbps,
+  STARTING,
+  type CeilingRow,
+  type Channel,
+  type Role,
+  type ServerStatus,
+} from "./status.ts";
+
+/** The camp's table for the demo: `oc_proto`'s defaults and choices. */
+const DEMO_CEILINGS: CeilingRow[] = [
+  { height: 720, fps: 30, mbps: 6, defaultMbps: 6, choices: [3, 4, 6, 9, 12] },
+  { height: 720, fps: 60, mbps: 10, defaultMbps: 10, choices: [5, 8, 10, 15, 20] },
+  { height: 1080, fps: 30, mbps: 12, defaultMbps: 12, choices: [6, 9, 12, 18, 25] },
+  { height: 1080, fps: 60, mbps: 25, defaultMbps: 25, choices: [12, 18, 25, 35, 50] },
+  { height: 1440, fps: 30, mbps: 20, defaultMbps: 20, choices: [10, 15, 20, 30, 40] },
+  { height: 1440, fps: 60, mbps: 35, defaultMbps: 35, choices: [20, 25, 35, 50, 70] },
+];
 
 /**
  * What the window asks of the camp (src-tauri/src/lib.rs, manage.rs). Changes resolve
@@ -23,6 +41,8 @@ export interface ServerApi {
   setOpen(open: boolean): Promise<void>;
   /** Upload given to the server, Mbit/s; null forgets it (ADR-0091). */
   setUpload(mbps: number | null): Promise<void>;
+  /** A quality's ceiling of stream bitrate, Mbit/s; null goes back to the default (ADR-0122). */
+  setCeiling(height: number, fps: number, mbps: number | null): Promise<void>;
   setRole(userId: string, role: Role): Promise<void>;
   createChannel(name: string, kind: Channel["kind"]): Promise<void>;
   renameChannel(id: string, name: string): Promise<void>;
@@ -79,6 +99,10 @@ export class TauriServerApi implements ServerApi {
 
   setUpload(mbps: number | null): Promise<void> {
     return invoke("server_set_upload", { mbps });
+  }
+
+  setCeiling(height: number, fps: number, mbps: number | null): Promise<void> {
+    return invoke("server_set_ceiling", { height, fps, mbps });
   }
 
   setRole(userId: string, role: Role): Promise<void> {
@@ -232,7 +256,16 @@ export class DemoServerApi implements ServerApi {
       { userId: "u3", name: "Артём", role: "member", campfire: null, campfireId: null, micMuted: false, silenced: true, avatar: null },
     ],
     livekitPid: 18244,
-    load: { streams: 1, sentKbps: 1240, receivedKbps: 310, uploadMbps: null, streamLimit: 2, uploadTight: false },
+    load: {
+      streams: 1,
+      sentKbps: 1240,
+      receivedKbps: 310,
+      uploadMbps: null,
+      streamLimit: 2,
+      uploadTight: false,
+      ceilings: DEMO_CEILINGS,
+      streamMbps: 65,
+    },
     reach: {
       choice: { kind: "auto" },
       options: [LAN, RADMIN],
@@ -289,9 +322,21 @@ export class DemoServerApi implements ServerApi {
   setUpload(mbps: number | null): Promise<void> {
     const load = this.#status.load;
     if (load === null) return Promise.resolve();
-    const streamLimit = demoStreamLimit(mbps);
-    const uploadTight = mbps !== null && Math.floor(mbps / 5) * 4 < 16;
+    const streamLimit = demoStreamLimit(mbps, load.streamMbps);
+    const uploadTight = mbps !== null && Math.floor(mbps / 5) * 4 < 8 + load.streamMbps;
     return this.#change({ ...this.#status, load: { ...load, uploadMbps: mbps, streamLimit, uploadTight } });
+  }
+
+  setCeiling(height: number, fps: number, mbps: number | null): Promise<void> {
+    const load = this.#status.load;
+    if (load === null) return Promise.resolve();
+    const ceilings = load.ceilings.map((row) =>
+      row.height === height && row.fps === fps ? { ...row, mbps: mbps ?? row.defaultMbps } : row,
+    );
+    const streamMbps = demoStreamMbps(ceilings);
+    const streamLimit = demoStreamLimit(load.uploadMbps, streamMbps);
+    const uploadTight = load.uploadMbps !== null && Math.floor(load.uploadMbps / 5) * 4 < 8 + streamMbps;
+    return this.#change({ ...this.#status, load: { ...load, ceilings, streamMbps, streamLimit, uploadTight } });
   }
 
   setRole(userId: string, role: Role): Promise<void> {

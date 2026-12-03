@@ -112,7 +112,7 @@ ADR-0109); стоимость стрима для сервера — ADR-0119. S
 минимального промежутка, ровные метки `Even`, повтор через 2,5 интервала (`stream/pace.rs`, ADR-0116). Окно стрима
 выводит только новую картинку в её момент, не каждое обновление экрана — иначе на NVIDIA мелькают чёрные полосы (ADR-0117). Картинка, уже ушедшая в стрим, темпу не предлагается
 (`take` в `pipeline.rs`), `thinned` — только новые картинки; секунды отчёта зрителя округляются (ADR-0118). Потолки битрейта как в облачном
-гейминге (1440p60 — 35, 1080p60 — 25 Мбит/с), стрим стоит серверу 65 Мбит/с в `stream_limit` (ADR-0119). Зритель видит пришедший битрейт в панели и шлёт его в отчёте — `kbps` в `WatchStats`, «· N kbit/s» в журнале сервера (`Received` в `stream/view/arrivals.rs`, ADR-0120).
+гейминге (1440p60 — 35, 1080p60 — 25 Мбит/с), стрим стоит серверу 65 Мбит/с в `stream_limit` (ADR-0119). Зритель видит пришедший битрейт в панели и шлёт его в отчёте — `kbps` в `WatchStats`, «· N kbit/s» в журнале сервера (`Received` в `stream/view/arrivals.rs`, ADR-0120). Потолки битрейта задаёт хозяин сервера, каждое качество отдельно, по умолчанию — таблица ADR-0119: `Ceilings`, `StreamCeiling` в `oc-proto` (`stream_mbps` — стоимость стрима для `stream_limit`), `meta` `ceiling:1440p60`, `stream_ceilings` в снимке, `sudo ourcamp bitrate 1440p60 50`, `BitrateCard.tsx`; клиент берёт их из снимка (`Camps::ceilings`, `StreamQuality.ceilings`), ADR-0122.
 `OC_STREAM_BITRATE` в debug (ADR-0080). Место на диске: `pnpm slim` (ADR-0079).
 Контракт UI↔движок (`src/engine/engine.ts`, `src-tauri/src/commands.rs`) не менять без
 необходимости. Roadmap: `docs/roadmap.md` (M0–M8).
